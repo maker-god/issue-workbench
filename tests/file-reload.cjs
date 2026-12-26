@@ -51,11 +51,17 @@ try {
     const isReload = performance.getEntriesByType("navigation")[0].type === "reload";
     if (!input || !document.getElementById("steps")) return marker("missing-fields");
     if (isReload) {
+      if (document.getElementById("write-view").hidden) return marker("draft-not-visible");
       if (input.value !== sample) return marker("missing-title");
       if (preview.hidden || preview.textContent !== sample) return marker("missing-preview");
       if (document.getElementById("description").value) return marker("unexpected-description");
       return marker("restored");
     }
+    if (document.getElementById("discover-view").hidden) return marker("missing-discovery");
+    document.getElementById("nav-templates").click();
+    if (document.getElementById("templates-view").hidden) return marker("missing-templates");
+    document.getElementById("nav-write").click();
+    if (document.getElementById("write-view").hidden) return marker("missing-editor");
     input.value = sample;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     marker("entered");
@@ -70,6 +76,74 @@ try {
   const state = dom.match(/data-reload-check="([^"]+)"/)?.[1];
   assert.equal(state, "restored", "Title-only file:// reload failed at " + state);
   console.log("PASS Title-only input, autosave, reload, editor fields, restored title and preview");
+
+  // Exercise the actual file:// UI with a tiny original form. No external
+  // service is used, even if the app requests an unexpected URL.
+  async function checkFileTemplate() {
+    const get = id => document.getElementById(id);
+    const mark = value => { document.body.dataset.formCheck = value; };
+    const directory = ".github/ISSUE_TEMPLATE";
+    const path = "/repos/example/notes/contents/" + directory;
+    const item = { type: "file", name: "field.yml", path: directory + "/field.yml" };
+    const source = String.raw`name: "\U0001F331 Seed"
+body:
+  - type: input
+    attributes:
+      label: Variety
+    validations:
+      required: true`;
+    let listed = 0, read = 0;
+    window.fetch = async url => {
+      const route = new URL(url).pathname;
+      if (route === path) {
+        listed++;
+        return Response.json([item]);
+      }
+      if (route === path + "/" + item.name) {
+        read++;
+        return Response.json({ ...item, encoding: "base64", content: btoa(source), size: source.length });
+      }
+      throw new Error("Unexpected request");
+    };
+    async function request(id) {
+      const button = get(id);
+      if (button.disabled) return false;
+      button.click();
+      // Reading a Response body can take more than one browser task.
+      for (let i = 0; button.disabled && i < 40; i++) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      return !button.disabled && !get("template-status").classList.contains("error");
+    }
+    get("nav-templates").click();
+    const repo = get("template-repo");
+    repo.value = "example/notes";
+    repo.dispatchEvent(new Event("input"));
+    if (!await request("list-templates")) return mark("listing");
+    const file = get("template-file");
+    if (file.disabled) return mark("no-files");
+    file.value = item.name;
+    file.dispatchEvent(new Event("change"));
+    if (!await request("read-template")) return mark("reading");
+    const answer = () => get("template-form").querySelector("input");
+    if (get("template-source").textContent !== source) return mark("source-missing");
+    if (!answer()) return mark("unrecognized");
+    if (get("form-name").textContent !== "🌱 Seed") return mark("wrong-name");
+    get("check-template").click();
+    if (answer().getAttribute("aria-invalid") !== "true") return mark("missing-rule");
+    answer().value = "test variety";
+    answer().dispatchEvent(new Event("input"));
+    if (!await request("list-templates") || listed !== 2) return mark("relisting");
+    if (file.value !== item.name || answer()?.value !== "test variety") return mark("lost-on-list");
+    if (!await request("read-template") || read !== 2) return mark("rereading");
+    if (answer()?.value !== "test variety" || answer().getAttribute("aria-invalid") !== "false" ||
+        get("template-replace-dialog").open) return mark("lost-on-read");
+    mark("preserved");
+  }
+  fs.writeFileSync(path.join(temp, "check.js"), "(" + checkFileTemplate.toString() + ")();");
+  const result = render(fixture).match(/data-form-check="([^"]+)"/)?.[1];
+  assert.equal(result, "preserved", "Mock file:// template check failed at " + result);
+  console.log("PASS file:// Unicode form, required rule, answers after listing and rereading");
   fs.writeFileSync(fixture, html);
   const reopened = render(fixture);
   assert.ok(reopened.includes("<h1>" + title + "</h1>"), "The saved title was not restored on reopen");

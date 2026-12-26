@@ -8,7 +8,7 @@ require("../i18n.js");
 require("../markdown.js");
 
 const html = fs.readFileSync(require.resolve("../index.html"), "utf8");
-const app = ["app", "agents"].map(name => fs.readFileSync(require.resolve("../" + name + ".js"), "utf8")).join("\n");
+const app = ["app", "agents", "discovery"].map(name => fs.readFileSync(require.resolve("../" + name + ".js"), "utf8")).join("\n");
 const { compose } = globalThis.IssueMarkdown;
 
 test("all UI labels referenced by the markup and literal calls have both translations", () => {
@@ -28,7 +28,9 @@ test("all UI labels referenced by the markup and literal calls have both transla
 test("the page loads resources from the project and scripts in dependency order", () => {
   const scripts = Array.from(html.matchAll(/<script src="([^"]+)" defer>/g), match => match[1]);
   assert.equal(scripts.at(-1), "app.js");
-  for (const name of ["i18n", "privacy", "github", "markdown", "models", "agents"]) assert.ok(scripts.includes(name + ".js"));
+  for (const name of ["i18n", "privacy", "github", "markdown", "models", "agents", "repositories", "issue-forms", "discovery"]) {
+    assert.ok(scripts.includes(name + ".js"));
+  }
   for (const [, src] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
     assert.match(src, /^[\w.-]+$/);
     assert.ok(fs.existsSync(require.resolve("../" + src)), src);

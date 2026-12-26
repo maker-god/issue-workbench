@@ -90,14 +90,10 @@
     };
   }
 
-  async function search(repo, title, { signal, fetchImpl = globalThis.fetch } = {}) {
-    const terms = keywords(title);
-    if (!validRepo(repo) || !terms.length) throw failure("invalid");
-    repo = repo.trim();
-    const url = new URL("https://api.github.com/search/issues");
-    const query = terms.map(term => `"${term}"`).join(" ");
-    url.searchParams.set("q", `repo:${repo} is:issue in:title ${query}`);
-    url.searchParams.set("per_page", "30");
+  // Share the same anonymous, read-only transport across public GitHub tools.
+  async function githubJSON(url, { signal, fetchImpl = globalThis.fetch } = {}) {
+    if (!(url instanceof URL) || url.origin !== "https://api.github.com" ||
+        url.username || url.password) throw failure("invalid");
     let response, data;
     try {
       signal?.throwIfAborted?.();
@@ -114,10 +110,21 @@
       if (response.ok) throw failure("api");
     }
     if (!response.ok) throw responseError(response, data?.message);
-    return rank(data, repo, title);
+    return data;
   }
 
-  const api = Object.freeze({ validRepo, keywords, search });
+  async function search(repo, title, options) {
+    const terms = keywords(title);
+    if (!validRepo(repo) || !terms.length) throw failure("invalid");
+    repo = repo.trim();
+    const url = new URL("https://api.github.com/search/issues");
+    const query = terms.map(term => `"${term}"`).join(" ");
+    url.searchParams.set("q", `repo:${repo} is:issue in:title ${query}`);
+    url.searchParams.set("per_page", "30");
+    return rank(await githubJSON(url, options), repo, title);
+  }
+
+  const api = Object.freeze({ validRepo, keywords, search, githubJSON });
   globalThis.IssueSearch = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

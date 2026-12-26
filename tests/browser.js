@@ -195,6 +195,301 @@ async function runTests() {
     app.fetch = fetchMock;
   }
 
+  async function testDiscovery() {
+    // Lay out the fixture off screen with a phone-sized viewport. A hidden
+    // iframe alone cannot reveal horizontal overflow after a real response.
+    frame.style.cssText = "position:fixed;left:-2000px;top:0;width:320px;height:700px;border:0;visibility:hidden";
+    frame.hidden = false;
+    const fitsPhone = () => {
+      const doc = app.document.documentElement;
+      return doc.clientWidth > 0 && doc.clientWidth <= 320 && doc.scrollWidth <= doc.clientWidth;
+    };
+    const repo = "sample/notes";
+    const home = "https://github.com/" + repo;
+    const directory = ".github/ISSUE_TEMPLATE";
+    const contents = "/repos/" + repo + "/contents/" + directory;
+    const draft = "Original draft stays local";
+    const files = {
+      "options.yaml": `name: Environment
+description: Please choose
+body:
+  - type: markdown
+    attributes:
+      value: "<img src=ignored>"
+  - type: dropdown
+    attributes:
+      label: Browser
+      options: [Firefox, Chrome]
+    validations: { required: true }
+  - type: dropdown
+    attributes:
+      label: Platforms
+      multiple: true
+      options: [Mobile, Desktop]
+    validations: { required: true }`,
+      "report.yml": String.raw`name: "\U0001F331 Field guide"
+description: Report a problem
+body:
+  - type: input
+    attributes:
+      label: Example version
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Checklist
+      options:
+        - label: Optional choice
+        - label: Required choice
+          required: true`,
+      "unknown.yml": "name: Other\ndescription: Other form\nbody:\n  - type: unknown-control",
+      "notes.md": "## Required steps\n\n<b>Plain text only</b>"
+    };
+    // Make the name the only difference. An invalid Unicode scalar must
+    // disable checks for the entire file, even with an otherwise valid body.
+    files["unsupported.yml"] = files["report.yml"].replace("0001F331", "00110000");
+    files["optional.yml"] = files["report.yml"].replaceAll("required: true", "required: false");
+    const entry = name => ({ type: "file", name, path: directory + "/" + name });
+    const calls = [];
+    let scenario = "ok";
+    let finishLater;
+    app.fetch = async (input, options) => {
+      const url = new URL(input);
+      calls.push({ url, options });
+      if (scenario === "defer") return new Promise(resolve => { finishLater = resolve; });
+      if (scenario === "absent") return new Response(null, { status: 404 });
+      if (scenario === "no-files") return Response.json([]);
+      if (scenario === "network") throw new app.TypeError("Offline");
+      if (scenario === "limited") return new Response(null, { status: 429 });
+      if (url.pathname === "/search/repositories") {
+        const items = scenario === "empty" ? [] : [{
+          full_name: repo, html_url: home, private: false, visibility: "public",
+          description: "<b data-fixture>Local notes</b>", language: "JavaScript", archived: false,
+          stargazers_count: 321, updated_at: "2025-05-06T00:00:00Z"
+        }];
+        return Response.json({ total_count: items.length, incomplete_results: false, items });
+      }
+      if (url.pathname === contents) return Response.json(Object.keys(files).map(entry));
+      const name = url.pathname.split("/").pop();
+      if (url.pathname === contents + "/" + name && Object.hasOwn(files, name)) {
+        return Response.json({
+          ...entry(name), encoding: "base64", size: files[name].length, content: btoa(files[name])
+        });
+      }
+      return new Response(null, { status: 404 });
+    };
+    const select = (id, value) => {
+      type(id, value);
+      get(id).dispatchEvent(new app.Event("change", { bubbles: true }));
+    };
+    const visible = id => !get(id).closest("[hidden]");
+    const results = get("repo-results");
+    click("lang-en");
+    click("nav-write");
+    type("title", title);
+    type("description", draft);
+    click("nav-discover");
+    get("repo-examples").querySelector("button").click();
+    check(get("repo-keyword").value.trim() && !calls.length, "Examples fill the query without searching");
+    type("repo-keyword", "contact reader@example.invalid");
+    click("find-repos");
+    check(!calls.length && get("repo-status").textContent.trim(),
+      "An email in the repository search box is flagged before any request");
+    type("repo-keyword", "notes");
+    select("repo-language", "JavaScript");
+    select("repo-sort", "stars");
+    check(!calls.length, "Changing repository filters and tabs sends nothing");
+    for (const [mode, expected] of [
+      ["empty", /\bno\b|0 repositories|nothing/i],
+      ["network", /connect|network|offline|reach/i], ["limited", /rate.limit|too many requests/i]
+    ]) {
+      scenario = mode;
+      click("find-repos");
+      check(await until(() => !get("find-repos").disabled && expected.test(get("repo-status").textContent)) &&
+        !results.querySelector("a"), "Repository search feedback · " + mode);
+    }
+    scenario = "ok";
+    click("find-repos");
+    await until(() => results.querySelector("a"));
+    const query = calls.at(-1)?.url.searchParams;
+    check(calls.length === 4 && query.get("q")?.includes("notes") &&
+      query.get("q").includes("language:JavaScript") && query.get("sort") === "stars",
+      "Repository search sends the selected query and filters only on demand");
+    const links = [...results.querySelectorAll("a")];
+    check(["", "/issues", "/pulls", "/releases"].every(suffix =>
+      links.some(link => link.href === home + suffix)) &&
+      links.every(link => link.target === "_blank" && link.relList.contains("noreferrer")),
+      "Repository, Issues, PRs and Releases have explicit GitHub links");
+    check([repo, "Local notes", "JavaScript", "321", "2025"].every(value => results.textContent.includes(value)) &&
+      !results.querySelector("[data-fixture]"), "Metadata is displayed and repository HTML stays inert");
+    check(fitsPhone(), "Repository result cards fit a narrow phone");
+    results.querySelector('[data-action="write"]').click();
+    check(visible("title") && get("repo").value === repo && get("description").value === draft &&
+      calls.length === 4, "Using a repository preserves the editor and does not search issues");
+    click("nav-discover");
+    results.querySelector('[data-action="templates"]').click();
+    check(visible("template-repo") && get("template-repo").value === repo && calls.length === 4,
+      "Selecting a repository does not fetch its templates");
+    async function requestTemplate(button, path) {
+      const before = calls.length;
+      click(button);
+      return await until(() => !get(button).disabled && calls.length === before + 1 &&
+        calls.at(-1).url.pathname === path);
+    }
+    const listTemplates = () => requestTemplate("list-templates", contents);
+    const readTemplate = () => requestTemplate("read-template", contents + "/" + get("template-file").value);
+    const replacing = () => get("template-replace-dialog").open;
+    const wouldWarnOnLeave = () => !app.dispatchEvent(new app.Event("beforeunload", { cancelable: true }));
+    check(await listTemplates() && get("template-file").querySelector('option[value="report.yml"]'),
+      "Listing templates fetches only the directory");
+    const beforeSelect = calls.length;
+    select("template-file", "report.yml");
+    check(calls.length === beforeSelect, "Selecting a filename does not read it");
+    const form = get("template-form");
+    check(await readTemplate() && form.querySelectorAll('input[type="checkbox"]').length === 2 &&
+      get("form-name").textContent === "🌱 Field guide", "A YAML Unicode escape renders in the form name");
+    check(fitsPhone(), "Template form and source fit a narrow phone");
+    click("check-template");
+    const status = () => get("template-check-status").textContent;
+    check(/missing/i.test(status()), "Empty required template fields are reported");
+    const version = () => form.querySelector('input[type="text"]')?.value;
+    const boxes = () => form.querySelectorAll('input[type="checkbox"]');
+    type(form.querySelector('input[type="text"]').id, "Version one");
+    boxes()[0].click();
+    click("check-template");
+    check(/missing/i.test(status()), "An optional checkbox cannot replace a required one");
+    const partial = () => version() === "Version one" && boxes()[0]?.checked && !boxes()[1]?.checked &&
+      boxes()[1]?.getAttribute("aria-invalid") === "true" && /missing/i.test(status());
+    check(await listTemplates() && get("template-file").value === "report.yml" && partial() && !replacing(),
+      "Relisting keeps a partial answer, selected file and required warning");
+    check(wouldWarnOnLeave(), "Unsaved template edits request the browser's leave warning");
+    scenario = "network";
+    check(await listTemplates() && !get("read-template").disabled && partial() &&
+      /network|connect/i.test(get("template-status").textContent),
+      "A failed refresh keeps the previous selection and answers");
+    check(await readTemplate() && partial() && !replacing() &&
+      /network|connect/i.test(get("template-status").textContent),
+      "A failed read cannot discard edits");
+    scenario = "ok";
+    boxes()[1].click();
+    click("check-template");
+    const complete = () => /complete/i.test(status()) && !/missing|incomplete/i.test(status());
+    const reportKept = () => visible("template-form") && version() === "Version one" &&
+      boxes()[0]?.checked && boxes()[1]?.checked && complete() &&
+      get("template-location").textContent.includes("report.yml") &&
+      get("template-source").textContent === files["report.yml"];
+    check(complete(), "Supported requirements can be completed");
+    check(await readTemplate() && !replacing() && reportKept(),
+      "Rereading the same file preserves answers and check state without prompting");
+    const beforeLanguage = calls.length;
+    click("lang-zh");
+    check(visible("template-form") && version() === "Version one" && calls.length === beforeLanguage,
+      "Changing language keeps template answers local");
+    click("lang-en");
+    const original = files["report.yml"];
+    files["report.yml"] += "\n# Revision";
+    check(await readTemplate() && replacing() && version() === "Version one" &&
+      get("template-source").textContent === original, "New content at the same path needs confirmation");
+    click("keep-template");
+    files["report.yml"] = original;
+    check(await until(() => !replacing()) && reportKept(), "Keeping the old revision preserves its source and answers");
+    for (const name of ["unsupported.yml", "unknown.yml", "notes.md"]) {
+      select("template-file", name);
+      if (name === "unsupported.yml") {
+        check(reportKept() && await readTemplate() && replacing() && reportKept() && fitsPhone(),
+          "Switching files keeps the displayed answers until replacement is confirmed");
+        click("replace-template");
+      } else {
+        check(await readTemplate() && !replacing(), "Switching from a read-only template needs no confirmation");
+      }
+      check(await until(() => get("template-source").textContent === files[name]) &&
+        !visible("check-template") && !get("template-source").querySelector("b") && !status() &&
+        (name === "notes.md" ? /manual|markdown/i : /no required.field check/i).test(get("template-status").textContent),
+        "Raw template is shown without guessing requirements · " + name);
+      if (name === "unsupported.yml") {
+        check(!wouldWarnOnLeave(), "Confirmed replacement releases the leave warning");
+        click("lang-zh");
+        check(/未执行必填项检查/.test(get("template-status").textContent) && !visible("check-template"),
+          "Chinese fallback explicitly reports no required-field check");
+        check(await listTemplates() && /未执行必填项检查/.test(get("template-location").textContent) &&
+          !visible("check-template") && !status(), "Listing again cannot hide the active file's unsupported warning");
+        click("lang-en");
+      }
+    }
+    select("template-file", "optional.yml");
+    check(await readTemplate() && visible("check-template"), "An optional-only form can be inspected");
+    click("check-template");
+    check(/no explicit required/i.test(status()) && !complete(),
+      "A form without supported requirements does not report success");
+    select("template-file", "options.yaml");
+    check(await readTemplate() && form.querySelector("select") && !form.querySelector("img"),
+      "Dropdown YAML renders instructions as text, without loading images");
+    click("check-template");
+    const dropdown = form.querySelector("select");
+    scenario = "defer";
+    select("template-file", "report.yml");
+    click("read-template");
+    dropdown.value = "Firefox";
+    dropdown.dispatchEvent(new app.Event("input"));
+    finishLater(Response.json({ ...entry("report.yml"), encoding: "base64", content: btoa(files["report.yml"]) }));
+    check(await until(replacing) && dropdown.value === "Firefox",
+      "An edit made during a read also requires replacement confirmation");
+    get("template-replace-dialog").dispatchEvent(new app.Event("cancel", { cancelable: true }));
+    check(!replacing() && form.querySelector("select")?.value === "Firefox",
+      "Cancelling the dialog keeps edits made during a read");
+    select("template-file", "options.yaml");
+    check(/missing/i.test(status()), "Multi-select still requires an answer after the single choice");
+    form.querySelector("input[type=checkbox]").click();
+    click("check-template");
+    click("copy-template");
+    check(complete() && await until(() => clipboard.includes("Firefox") && clipboard.includes("Mobile")),
+      "Completed template answers can be copied separately");
+    const optionsKept = () => visible("check-template") && complete() &&
+      form.querySelector("select")?.value === "Firefox" && form.querySelector("input[type=checkbox]")?.checked &&
+      get("template-source").textContent === files["options.yaml"];
+    const countBefore = calls.length;
+    scenario = "defer";
+    click("read-template");
+    const delayedRead = calls.at(-1);
+    select("template-file", "notes.md");
+    finishLater(Response.json({ ...entry("options.yaml"), encoding: "base64", content: btoa(files["report.yml"]) }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(delayedRead.options.signal.aborted && calls.length === countBefore + 1 && optionsKept() && !replacing(),
+      "Changing files cancels a stale response without disturbing the active form");
+    for (const [mode, expected] of [
+      ["no-files", /no readable/i], ["absent", /not found/i], ["network", /network|connect/i], ["limited", /rate.limit/i]
+    ]) {
+      scenario = mode;
+      check(await listTemplates() && expected.test(get("template-status").textContent) &&
+        get("read-template").disabled && optionsKept(), "Listing feedback preserves the active form · " + mode);
+    }
+    const beforeRepo = calls.length;
+    type("template-repo", "example/another");
+    check(calls.length === beforeRepo && optionsKept() && get("template-location").textContent.includes(repo),
+      "Editing a repository name keeps the previous form tied to its original repository");
+    check(calls.every(({ url, options }) =>
+      url.origin === "https://api.github.com" && options.method === "GET" &&
+      !options.body && !new Headers(options.headers).has("Authorization") &&
+      options.credentials === "omit" && options.referrerPolicy === "no-referrer" &&
+      !/original|draft|modal|version|firefox|mobile/i.test(decodeURIComponent(url.href))),
+      "Discovery and templates send no credentials, draft text or form answers");
+    check(![...storage.values(), ...session.values()].some(value => value.includes("Version one")),
+      "Template answers stay out of draft and session storage");
+    click("nav-discover");
+    scenario = "defer";
+    click("find-repos");
+    const delayedSearch = calls.at(-1);
+    select("repo-sort", "updated");
+    finishLater(Response.json({ total_count: 0, items: [] }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(delayedSearch.options.signal.aborted && !get("repo-status").textContent &&
+      !results.childElementCount, "Changing filters discards pending repository results");
+    click("nav-write");
+    check(get("title").value === title && get("description").value === draft &&
+      !get("source").textContent.includes("Version one"), "Template checks never rewrite the issue draft");
+    app.fetch = fetchMock;
+  }
+
   try {
     if (!/^https?:$/.test(location.protocol)) throw Error("Use a local HTTP server.");
     const html = await (await fetch("../index.html")).text();
@@ -217,6 +512,7 @@ async function runTests() {
     }
 
     await load();
+    click("nav-write");
     click("lang-zh");
     click("type-bug");
     type("title", title);
@@ -322,6 +618,7 @@ async function runTests() {
     await load();
     check(!get("title").value && !get("description").value && !get("repo").value,
       "Cleared draft and repository stay empty after reload");
+    click("nav-write");
     click("type-feature");
     check(!get("description").value, "Clear also removes the feature draft");
     rejectStorage = true;
@@ -331,7 +628,21 @@ async function runTests() {
 
     rejectStorage = false;
     await load();
+    click("nav-write");
     await testModelReview();
+    const beforeLoad = requests.length;
+    await load();
+    check(requests.length === beforeLoad && !get("repo-keyword").closest("[hidden]"),
+      "Fresh start shows discovery without requesting repositories");
+    await testDiscovery();
+    await load();
+    check(get("description").value === "Original draft stays local" && get("repo").value === "sample/notes" &&
+      !get("title").closest("[hidden]") && requests.length === beforeLoad,
+      "Reload returns to the saved editor without refreshing remote data");
+    click("nav-templates");
+    check(!get("template-form").childElementCount && !get("template-source").textContent &&
+      !get("template-check-status").textContent && requests.length === beforeLoad,
+      "Reload does not restore or refetch temporary template answers");
   } catch (error) {
     check(false, "Stopped · " + error.message);
   } finally {

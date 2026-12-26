@@ -23,7 +23,7 @@
   let markdown = "", showSource = false, warnings = {};
   let saveTimer, toastTimer;
   let request = null, searchState = null;
-  let agents;
+  let agents, discovery;
 
   function t(key, ...params) {
     // One missing translation must never stop the editor or draft restoration.
@@ -247,6 +247,7 @@
     refresh();
     showResults();
     agents?.paint();
+    discovery?.translate();
   }
 
   function canExport() {
@@ -255,9 +256,7 @@
     announce(t("noContent"));
     return false;
   }
-  async function copy() {
-    if (!canExport()) return;
-    const text = markdown;
+  async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
       announce(t("copied"));
@@ -365,6 +364,7 @@
   function clearDrafts() {
     clearTimeout(saveTimer);
     agents?.reset();
+    discovery?.clear();
     resetSearch();
     touched.clear();
     drafts = { bug: {}, feature: {} };
@@ -418,7 +418,7 @@
     showSource = !showSource;
     displayPreview();
   });
-  $("copy").addEventListener("click", copy);
+  $("copy").addEventListener("click", () => { if (canExport()) copyText(markdown); });
   $("download").addEventListener("click", download);
   $("check").addEventListener("click", review);
   $("review").addEventListener("click", review);
@@ -447,4 +447,19 @@
     })
   });
   if (!agents || !globalThis.IssueModels) $("review-setup").disabled = true;
+
+  // Keep the existing draft schema. Discovery state and template answers only
+  // live in this document, with one explicit route to set the editor's repo.
+  discovery = globalThis.IssueDiscovery?.attach({
+    el, t, announce, copyText,
+    hasDraft: Boolean($("repo").value) ||
+      Object.values(drafts).some(draft => Object.values(draft).some(Boolean)),
+    chooseRepo(name) {
+      if ($("repo").value !== name) {
+        $("repo").value = name;
+        $("repo").dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      announce(t("repoChosen", name));
+    }
+  });
 })();

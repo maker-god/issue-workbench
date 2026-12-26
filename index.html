@@ -8,16 +8,30 @@
   <title>撰写 Issue · Issue Workbench</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="discovery.css">
   <script src="github.js" defer></script>
   <script src="privacy.js" defer></script>
   <script src="markdown.js" defer></script>
   <script src="i18n.js" defer></script>
   <script src="models.js" defer></script>
   <script src="agents.js" defer></script>
+  <script src="repositories.js" defer></script>
+  <script src="issue-forms.js" defer></script>
+  <script src="discovery.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6"/><path d="m7.8 16.2 2.5-5.9 5.9-2.5-2.5 5.9z"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><rect x="7" y="3" width="13" height="15" rx="2"/><path d="M4 7v12q0 2 2 2h10M11 8h5m-5 4h4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+    <symbol id="i-issue" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/><path d="M5 7.5v9m14 0V9q0-4-4-4h-4m3-3-3 3 3 3"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.5 3H5Q3 3 3 5v7.5L12 21.5q1 1 2.5-.5l6.5-6.5q1.5-1.5.5-2.5Z"/><circle cx="8" cy="8" r="1.4"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.4 7.1 1-5.2 5 1.3 7.1-6.3-3.4-6.3 3.4L7 14.4l-5.2-5 7.1-1Z"/></symbol>
+    <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M9 9a3 3 0 1 1 4.5 2.6q-1.5.9-1.5 2.4m0 3h.01"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L9 15m0-10H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
     <symbol id="i-agents" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m6 15 4.5-7.5m3 0L18 15M8 18h8"/></symbol>
     <symbol id="i-disk" viewBox="0 0 24 24"><path d="m3 14 3.5-9.2A1.3 1.3 0 0 1 7.7 4h8.6a1.3 1.3 0 0 1 1.2.8L21 14"/><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.1M10 16.5h.1"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1.2 1.2 0 0 0 1.3 1h9.4a1.2 1.2 0 0 0 1.3-1l1-14M10 10v7m4-7v7"/></symbol>
@@ -34,10 +48,16 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.2c2.5 1.8 5.5 2.8 8 3.2v6.2c0 4.9-4 8.1-8 10.2-4-2.1-8-5.3-8-10.2V5.4c2.5-.4 5.5-1.4 8-3.2Z"/><path d="m8.5 12 2.3 2.3 4.9-5"/></symbol>
     <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .9a11.4 11.4 0 0 0-3.6 22.2c.6.1.8-.2.8-.6v-2.1c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.3 1.8 1.3 1 1.8 2.7 1.3 3.4 1a2.5 2.5 0 0 1 .7-1.6c-2.6-.3-5.4-1.3-5.4-5.7 0-1.3.5-2.3 1.2-3.1a4.2 4.2 0 0 1 .1-3.1s1-.3 3.2 1.2a11.7 11.7 0 0 1 6 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.8 5.4-5.4 5.7.4.4.8 1.1.8 2.1v3.3c0 .4.2.7.8.6A11.4 11.4 0 0 0 12 .9Z"/></symbol>
   </svg>
-  <a class="skip" href="#title" data-i18n="skip">跳至编辑区</a>
+  <a class="skip" href="#main" data-i18n="skipMain">跳至主要内容</a>
   <header class="site-header">
     <div class="wrap nav">
       <div class="brand"><img src="logo.svg" width="35" height="35" alt="">Issue Workbench</div>
+      <nav id="sections" aria-label="工作区">
+        <button type="button" id="nav-discover" aria-controls="discover-view"><svg class="icon"><use href="#i-compass"/></svg><span data-i18n="navDiscover"></span></button>
+        <button type="button" id="nav-templates" aria-controls="templates-view"><svg class="icon"><use href="#i-files"/></svg><span data-i18n="navForms"></span></button>
+        <button type="button" id="nav-write" aria-controls="write-view"><svg class="icon"><use href="#i-edit"/></svg><span data-i18n="navWrite"></span></button>
+      </nav>
+      <button type="button" id="nav-help" class="quiet" hidden><svg class="icon"><use href="#i-help"/></svg><span data-i18n="navHelp"></span></button>
       <div id="storage">
         <svg class="icon"><use href="#i-disk"/></svg>
         <span id="save-state" role="status"></span>
@@ -51,7 +71,98 @@
       </div>
     </div>
   </header>
-  <main class="wrap">
+  <main class="wrap" id="main" tabindex="-1">
+    <noscript>请启用 JavaScript 后使用本工具。Please enable JavaScript to use Issue Workbench.</noscript>
+    <div id="discover-view" hidden>
+      <div class="hero">
+        <div>
+          <h1 tabindex="-1" data-i18n="discoverHeading"></h1>
+          <p data-i18n="discoverIntro"></p>
+        </div>
+        <img width="400" height="170" src="discover.svg" alt="">
+      </div>
+      <section class="card find-card" aria-label="GitHub">
+        <div class="repo-controls">
+          <label class="term"><span data-i18n="repoKeyword"></span>
+            <span class="term-box"><svg class="icon"><use href="#i-search"/></svg>
+              <input id="repo-keyword" type="text" maxlength="100" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-describedby="repo-disclosure">
+            </span>
+          </label>
+          <label><span data-i18n="repoLanguage"></span><select id="repo-language"><option value="" data-i18n="allLanguages"></option></select></label>
+          <label><span data-i18n="repoOrder"></span><select id="repo-sort">
+            <option value="best" data-i18n="bestMatch"></option><option value="stars" data-i18n="mostStars"></option><option value="updated" data-i18n="recentlyUpdated"></option>
+          </select></label>
+          <button id="find-repos" class="primary" type="button"><svg class="icon"><use href="#i-github"/></svg><span data-i18n="findRepos"></span></button>
+        </div>
+        <div class="repo-tips">
+          <div id="repo-examples" role="group">
+            <span data-i18n="tryExample"></span>
+            <button type="button" data-example="note taking" data-i18n="tryNotes"></button>
+            <button type="button" data-example="image compression" data-i18n="tryImage"></button>
+            <button type="button" data-example="learn programming" data-i18n="tryLearn"></button>
+            <button type="button" data-example="personal blog" data-i18n="tryBlog"></button>
+          </div>
+          <p id="repo-disclosure" class="note"><svg class="icon"><use href="#i-lock"/></svg><span data-i18n="discoverPrivacy"></span></p>
+        </div>
+      </section>
+      <p id="repo-status" class="feedback" role="status"></p>
+      <p id="repo-disclaimer" class="note" data-i18n="repoDisclaimer" hidden></p>
+      <div id="repo-results"></div>
+      <section class="guide" id="repo-guide" aria-labelledby="guide-heading">
+        <div class="guide-head"><h2 id="guide-heading" data-i18n="guideHeading"></h2><p data-i18n="guideCaption"></p></div>
+        <div class="guide-grid">
+          <article class="card"><div class="guide-icon"><svg class="icon"><use href="#i-book"/></svg></div><h3 data-i18n="repository"></h3><p data-i18n="repositoryHelp"></p></article>
+          <article class="card"><div class="guide-icon"><svg class="icon"><use href="#i-issue"/></svg></div><h3>Issues</h3><p data-i18n="issuesHelp"></p></article>
+          <article class="card"><div class="guide-icon"><svg class="icon"><use href="#i-pr"/></svg></div><h3>Pull requests</h3><p data-i18n="pullsHelp"></p></article>
+          <article class="card"><div class="guide-icon"><svg class="icon"><use href="#i-tag"/></svg></div><h3>Releases</h3><p data-i18n="releasesHelp"></p></article>
+        </div>
+        <p class="have-repo"><span data-i18n="guideTemplates"></span><button type="button" id="open-templates" class="quiet"><span data-i18n="goTemplates"></span> →</button></p>
+      </section>
+    </div>
+    <div id="templates-view" hidden>
+      <div class="hero">
+        <div><h1 data-i18n="templateHeading" tabindex="-1"></h1><p data-i18n="templateIntro"></p></div>
+        <img src="hero.svg" width="370" height="148" alt="">
+      </div>
+      <section class="card find-card" aria-label="GitHub">
+        <div class="template-controls">
+          <label><span data-i18n="templateRepo"></span>
+            <input id="template-repo" type="text" maxlength="140" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="owner/repo" aria-describedby="directory-note">
+          </label>
+          <button id="list-templates" type="button" class="primary" data-i18n="listTemplates"></button>
+          <label><span data-i18n="templateFile"></span><select id="template-file" disabled><option value="" data-i18n="chooseTemplate"></option></select></label>
+          <button id="read-template" type="button" class="primary" data-i18n="readTemplate" disabled></button>
+        </div>
+        <p class="note" id="directory-note"><svg class="icon"><use href="#i-lock"/></svg><span data-i18n="templatePrivacy"></span></p>
+        <p class="note" data-i18n="templateScope"></p>
+      </section>
+      <p id="template-status" class="feedback" role="status"></p>
+      <section class="card compact" id="template-guide">
+        <h2><svg class="icon"><use href="#i-help"/></svg><span data-i18n="templateGuide"></span></h2>
+        <p class="note" data-i18n="templateGuideBody"></p>
+        <button type="button" id="open-discover" class="quiet"><span data-i18n="navDiscover"></span> →</button>
+      </section>
+      <div class="template-work" id="template-work" hidden>
+        <p id="template-location" class="note"></p>
+        <section class="card compact" id="template-fields" hidden>
+          <h2 id="form-name"></h2><p class="note" id="form-description"></p>
+          <p id="form-title" class="note"></p>
+          <p data-i18n="templateLocal" class="note form-warning"></p>
+          <div id="template-form"></div>
+          <p id="template-sensitive" class="note" data-i18n="templatePII" hidden></p>
+          <p id="template-check-status" class="feedback" role="status"></p>
+          <div class="form-buttons">
+            <button type="button" id="check-template" class="primary" data-i18n="templateCheck" hidden></button>
+            <button type="button" id="copy-template" class="secondary"><svg class="icon"><use href="#i-copy"/></svg><span data-i18n="templateCopy"></span></button>
+          </div>
+        </section>
+        <section class="card compact">
+          <h2><svg class="icon"><use href="#i-files"/></svg><span data-i18n="templateOriginal"></span></h2>
+          <pre id="template-source" tabindex="0"></pre>
+        </section>
+      </div>
+    </div>
+    <div id="write-view">
     <div class="hero">
       <div>
         <h1 data-i18n="heading">撰写 Issue</h1>
@@ -59,7 +170,6 @@
       </div>
       <img src="hero.svg" width="370" height="148" alt="">
     </div>
-    <noscript>请启用 JavaScript 后使用本工具。Please enable JavaScript to use Issue Workbench.</noscript>
     <div class="workspace">
       <section class="card editor" aria-labelledby="edit-heading">
         <div class="card-head">
@@ -165,11 +275,21 @@
         <button type="button" id="ack-review" class="primary"></button>
       </div>
     </section>
+    </div>
   </main>
   <footer class="wrap">
     <span>Issue Workbench <span aria-hidden="true">·</span> MIT License</span>
     <button class="quiet" type="button" id="about" data-i18n="about">使用与隐私说明</button>
   </footer>
+  <dialog id="template-replace-dialog" aria-labelledby="replace-heading" aria-describedby="replace-notice">
+    <h2 id="replace-heading" data-i18n="replaceHeading"></h2>
+    <p id="replace-notice" data-i18n="replaceNotice"></p>
+    <p id="replacement-path"></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="keep-template" autofocus data-i18n="keepTemplate"></button>
+      <button type="button" class="danger" id="replace-template" data-i18n="replaceTemplate"></button>
+    </div>
+  </dialog>
   <dialog id="clear-dialog" aria-labelledby="clear-heading">
     <h2 id="clear-heading" data-i18n="clearHeading"></h2>
     <p data-i18n="clearNotice"></p>
@@ -186,6 +306,7 @@
   </dialog>
   <dialog id="info-dialog" aria-labelledby="info-heading">
     <h2 id="info-heading" data-i18n="about"></h2>
+    <p data-i18n="discoverInfo"></p>
     <p data-i18n="howto"></p>
     <p data-i18n="storageInfo"></p>
     <p data-i18n="privacyInfo"></p>
