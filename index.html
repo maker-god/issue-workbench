@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file:; connect-src https: http:; base-uri 'none'; form-action 'none'">
+  <title>撰写 Issue · Issue Workbench</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="github.js" defer></script>
+  <script src="privacy.js" defer></script>
+  <script src="markdown.js" defer></script>
+  <script src="i18n.js" defer></script>
+  <script src="models.js" defer></script>
+  <script src="agents.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+    <symbol id="i-agents" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m6 15 4.5-7.5m3 0L18 15M8 18h8"/></symbol>
+    <symbol id="i-disk" viewBox="0 0 24 24"><path d="m3 14 3.5-9.2A1.3 1.3 0 0 1 7.7 4h8.6a1.3 1.3 0 0 1 1.2.8L21 14"/><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.1M10 16.5h.1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1.2 1.2 0 0 0 1.3 1h9.4a1.2 1.2 0 0 0 1.3-1l1-14M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="m9 15 1-4 8.3-8.3a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L13 14ZM17 4l3 3"/></symbol>
+    <symbol id="i-bug" viewBox="0 0 24 24"><rect x="6" y="7.5" width="12" height="13.5" rx="6"/><path d="M9 8a3 3 0 0 1 6 0M9.6 4.5 8 2.5m6.4 2L16 2.5M7 10 4 9 3 7m3 7H2m5 4-3 1-1 2m14-11 3-1 1-2m-3 7h4m-5 4 3 1 1 2M12 14v6"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17h6c0-3.5 4-4.3 4-8a7 7 0 1 0-14 0c0 3.7 4 4.5 4 8ZM10 21h4"/></symbol>
+    <symbol id="i-tick" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1.6 12S5 4.7 12 4.7 22.4 12 22.4 12 19 19.3 12 19.3 1.6 12 1.6 12Z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 5V4.5A1.5 1.5 0 0 0 13.5 3h-9A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.6" cy="10.6" r="7.6"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M7.5 10V7a4.5 4.5 0 1 1 9 0v3M12 14v3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.2c2.5 1.8 5.5 2.8 8 3.2v6.2c0 4.9-4 8.1-8 10.2-4-2.1-8-5.3-8-10.2V5.4c2.5-.4 5.5-1.4 8-3.2Z"/><path d="m8.5 12 2.3 2.3 4.9-5"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .9a11.4 11.4 0 0 0-3.6 22.2c.6.1.8-.2.8-.6v-2.1c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.3 1.8 1.3 1 1.8 2.7 1.3 3.4 1a2.5 2.5 0 0 1 .7-1.6c-2.6-.3-5.4-1.3-5.4-5.7 0-1.3.5-2.3 1.2-3.1a4.2 4.2 0 0 1 .1-3.1s1-.3 3.2 1.2a11.7 11.7 0 0 1 6 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.8 5.4-5.4 5.7.4.4.8 1.1.8 2.1v3.3c0 .4.2.7.8.6A11.4 11.4 0 0 0 12 .9Z"/></symbol>
+  </svg>
+  <a class="skip" href="#title" data-i18n="skip">跳至编辑区</a>
+  <header class="site-header">
+    <div class="wrap nav">
+      <div class="brand"><img src="logo.svg" width="35" height="35" alt="">Issue Workbench</div>
+      <div id="storage">
+        <svg class="icon"><use href="#i-disk"/></svg>
+        <span id="save-state" role="status"></span>
+      </div>
+      <button class="quiet" id="clear" type="button">
+        <svg class="icon"><use href="#i-trash"/></svg><span data-i18n="clear">清除草稿</span>
+      </button>
+      <div class="languages" role="group" aria-label="语言 / Language">
+        <button type="button" id="lang-zh" lang="zh-CN" aria-pressed="true">中文</button>
+        <button type="button" id="lang-en" lang="en" aria-pressed="false" aria-label="English">EN</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div>
+        <h1 data-i18n="heading">撰写 Issue</h1>
+        <p data-i18n="intro">整理问题详情，检查敏感信息，查找相似 Issue。不会自动提交。</p>
+      </div>
+      <img src="hero.svg" width="370" height="148" alt="">
+    </div>
+    <noscript>请启用 JavaScript 后使用本工具。Please enable JavaScript to use Issue Workbench.</noscript>
+    <div class="workspace">
+      <section class="card editor" aria-labelledby="edit-heading">
+        <div class="card-head">
+          <h2 id="edit-heading" tabindex="-1"><svg class="icon"><use href="#i-edit"/></svg><span data-i18n="edit">编辑内容</span></h2>
+          <button type="button" class="progress" id="check">
+            <span id="count"></span>
+            <span id="segments" aria-hidden="true"></span>
+          </button>
+          <a class="jump" href="#preview-heading" data-i18n="toPreview"></a>
+        </div>
+        <div class="editor-inner">
+          <div class="templates" role="group" id="templates">
+            <button type="button" id="type-bug" aria-pressed="true">
+              <svg class="icon"><use href="#i-bug"/></svg><span data-i18n="bug">Bug 报告</span>
+              <svg class="icon selected"><use href="#i-tick"/></svg>
+            </button>
+            <button type="button" id="type-feature" aria-pressed="false">
+              <svg class="icon"><use href="#i-bulb"/></svg><span data-i18n="feature">功能请求</span>
+              <svg class="icon selected"><use href="#i-tick"/></svg>
+            </button>
+          </div>
+          <div id="fields"></div>
+          <div class="checkline">
+            <span id="required-note"></span>
+            <button type="button" id="review" class="quiet" data-i18n="review">检查缺项</button>
+          </div>
+        </div>
+      </section>
+      <div class="side">
+        <section class="card output" id="output" aria-labelledby="preview-heading">
+          <div class="card-head">
+            <h2 id="preview-heading" tabindex="-1"><svg class="icon"><use href="#i-eye"/></svg><span data-i18n="preview">Markdown 预览</span></h2>
+            <a class="jump" href="#edit-heading" data-i18n="toEditor"></a>
+            <button type="button" class="quiet" id="toggle-source" aria-pressed="false" aria-controls="source preview">
+              <svg class="icon"><use href="#i-code"/></svg><span data-i18n="source">源码</span>
+            </button>
+          </div>
+          <div id="empty">
+            <img src="markdown.svg" alt="" width="114" height="78">
+            <p data-i18n="empty">填写内容后，这里将实时显示预览</p>
+          </div>
+          <article id="preview" class="preview" tabindex="0" hidden></article>
+          <pre id="source" class="preview" tabindex="0" hidden></pre>
+          <a id="export-warning" href="#privacy" data-i18n="exportWarning" hidden></a>
+          <div class="actions">
+            <button type="button" class="primary" id="copy">
+              <svg class="icon"><use href="#i-copy"/></svg><span data-i18n="copy">复制 Markdown</span>
+            </button>
+            <button type="button" class="secondary" id="download">
+              <svg class="icon"><use href="#i-download"/></svg><span data-i18n="download">下载 .md</span>
+            </button>
+          </div>
+        </section>
+        <section class="card compact" id="lookup" aria-labelledby="search-heading">
+          <div class="compact-head">
+            <h2 id="search-heading"><svg class="icon"><use href="#i-search"/></svg><span data-i18n="similar">查找相似 Issue</span></h2>
+            <span class="github"><svg class="icon"><use href="#i-github"/></svg>GitHub</span>
+          </div>
+          <div class="searchbar">
+            <label class="sr-only" for="repo" data-i18n="repo">公开仓库 (owner/repo)</label>
+            <input type="text" id="repo" placeholder="owner/repo" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="140" aria-describedby="search-note keywords">
+            <button type="button" id="search"><svg class="icon"><use href="#i-search"/></svg><span data-i18n="search">搜索</span></button>
+          </div>
+          <p class="note" id="search-note"><svg class="icon"><use href="#i-lock"/></svg><span data-i18n="searchNote"></span></p>
+          <p id="keywords" hidden></p>
+          <p id="search-status" role="status"></p>
+          <div id="results"></div>
+        </section>
+        <section class="card compact" id="privacy" tabindex="-1" aria-labelledby="privacy-heading">
+          <div class="compact-head">
+            <h2 id="privacy-heading"><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy">本地隐私检查</span></h2>
+            <span id="privacy-state" role="status"></span>
+          </div>
+          <p class="note" data-i18n="caveat"></p>
+          <div id="privacy-details"></div>
+        </section>
+        <section class="card compact" aria-labelledby="agent-heading">
+          <div class="compact-head">
+            <h2 id="agent-heading"><svg class="icon"><use href="#i-agents"/></svg><span data-i18n="agents"></span></h2>
+            <span class="optional-badge" data-i18n="optIn"></span>
+          </div>
+          <p class="note" data-i18n="agentIntro"></p>
+          <button type="button" class="secondary" id="review-setup" data-i18n="setup"></button>
+        </section>
+      </div>
+    </div>
+    <section id="agent-results" class="card compact" hidden aria-labelledby="results-heading">
+      <div class="compact-head">
+        <h2 id="results-heading" tabindex="-1"><svg class="icon"><use href="#i-agents"/></svg><span data-i18n="agentResults"></span></h2>
+        <button type="button" id="cancel-review" class="secondary" data-i18n="cancelRemaining"></button>
+      </div>
+      <p class="note" role="status" id="agent-progress"></p>
+      <p class="note" id="candidate-note"></p>
+      <div class="agent-grid">
+        <article id="agent-duplicate"></article>
+        <article id="agent-completeness"></article>
+        <article id="agent-privacy"></article>
+      </div>
+      <div id="agent-conclusion" hidden>
+        <h3 data-i18n="suggestions"></h3>
+        <div id="review-summary"></div>
+        <p class="note" data-i18n="summaryNote"></p>
+        <button type="button" id="ack-review" class="primary"></button>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>Issue Workbench <span aria-hidden="true">·</span> MIT License</span>
+    <button class="quiet" type="button" id="about" data-i18n="about">使用与隐私说明</button>
+  </footer>
+  <dialog id="clear-dialog" aria-labelledby="clear-heading">
+    <h2 id="clear-heading" data-i18n="clearHeading"></h2>
+    <p data-i18n="clearNotice"></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary dismiss" autofocus data-i18n="cancel"></button>
+      <button type="button" class="danger" id="confirm-clear" data-i18n="confirm"></button>
+    </div>
+  </dialog>
+  <dialog id="manual-dialog" aria-labelledby="manual-heading">
+    <h2 id="manual-heading" data-i18n="manual"></h2>
+    <p data-i18n="manualHelp"></p>
+    <textarea readonly id="manual-text" aria-labelledby="manual-heading" rows="7"></textarea>
+    <div class="dialog-actions"><button type="button" class="secondary dismiss" data-i18n="close"></button></div>
+  </dialog>
+  <dialog id="info-dialog" aria-labelledby="info-heading">
+    <h2 id="info-heading" data-i18n="about"></h2>
+    <p data-i18n="howto"></p>
+    <p data-i18n="storageInfo"></p>
+    <p data-i18n="privacyInfo"></p>
+    <p data-i18n="agentInfo"></p>
+    <p data-i18n="searchInfo"></p>
+    <div class="dialog-actions"><button type="button" class="primary dismiss" data-i18n="close"></button></div>
+  </dialog>
+  <dialog id="agent-dialog" aria-labelledby="agent-title">
+    <h2 id="agent-title" tabindex="-1" data-i18n="setupTitle"></h2>
+    <div id="agent-settings">
+      <p data-i18n="setupIntro"></p>
+      <label for="endpoint" data-i18n="endpoint"></label>
+      <input type="url" id="endpoint" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="1024" placeholder="https://…/v1/chat/completions" aria-describedby="endpoint-help">
+      <p class="note" id="endpoint-help" data-i18n="endpointHelp"></p>
+      <div class="field-head">
+        <label for="api-key" data-i18n="key"></label>
+        <button type="button" class="quiet" id="forget" data-i18n="forget"></button>
+      </div>
+      <input type="password" id="api-key" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="4096" aria-describedby="key-help">
+      <p class="note" id="key-help" data-i18n="keyHelp"></p>
+      <span id="key-status" role="status"></span>
+      <p data-i18n="roleModels"></p>
+      <div class="agent-grid">
+        <label><span data-i18n="duplicate"></span>
+          <input id="model-duplicate" type="text" maxlength="180" spellcheck="false" autocomplete="off" autocapitalize="off">
+          <small data-i18n="duplicateHelp"></small>
+        </label>
+        <label><span data-i18n="completeness"></span>
+          <input id="model-completeness" type="text" maxlength="180" spellcheck="false" autocomplete="off" autocapitalize="off">
+          <small data-i18n="completenessHelp"></small>
+        </label>
+        <label><span data-i18n="privacyRole"></span>
+          <input id="model-privacy" type="text" maxlength="180" spellcheck="false" autocomplete="off" autocapitalize="off">
+          <small data-i18n="privacyRoleHelp"></small>
+        </label>
+      </div>
+      <p class="hint" role="alert" id="config-error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary dismiss" data-i18n="cancel"></button>
+        <button type="button" class="primary" id="prepare-review" data-i18n="prepare"></button>
+      </div>
+    </div>
+    <div id="agent-confirm" hidden>
+      <p id="cost-note" data-i18n="cost"></p>
+      <p id="screen-note"></p>
+      <p id="auth-note"></p>
+      <p id="candidate-preview"></p>
+      <div id="payload"></div>
+      <div class="dialog-actions">
+        <button type="button" class="quiet dismiss" data-i18n="cancel"></button>
+        <button type="button" class="secondary" id="change-settings" data-i18n="modify"></button>
+        <button type="button" class="primary" id="confirm-review" data-i18n="send"></button>
+      </div>
+    </div>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

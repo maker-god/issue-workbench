@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; form-action 'none'">
+  <title>Issue Workbench browser tests</title>
+  <style>
+    body { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; font: 1rem/1.6 system-ui, sans-serif; color: #243042; }
+    h1 { font-size: 1.6rem; }
+    [data-pass="true"] { color: #116455; }
+    [data-pass="false"] { color: #a4132e; font-weight: bold; }
+  </style>
+  <script src="browser.js" defer></script>
+</head>
+<body>
+  <h1>Issue Workbench browser tests</h1>
+  <p>Serve the project on localhost and open this page. Drafts, clipboard, downloads and GitHub responses are simulated in memory.</p>
+  <p id="summary" role="status">Running…</p>
+  <ol id="checks"></ol>
+</body>
+</html>
