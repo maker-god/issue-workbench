@@ -37,30 +37,40 @@ Use up to 100 characters, including at least one letter or digit. Spaces and `. 
 
 **One form stays open in memory.** Listing again, changing the selection, switching languages, a failed request or rereading the same unchanged file keeps the current form, answers and check results. A newly selected file may differ from the one displayed. When a different file or revision loads and your answers differ from the initial values, choose **Keep answers** (also Esc) or **Clear and replace**. Keeping the form lets you copy answers before reading the other file again.
 
-**Copy important answers before reloading or closing.** The app asks the browser to warn about edits, but the browser may suppress the prompt. Reloading, closing or confirming **Clear drafts** discards temporary answers. They are never saved with the editor draft.
+**Backups are optional.** By default, reloading or closing discards the open form. The browser may suppress its leave warning. Copy important answers before leaving. The editor’s draft autosave does not include these answers.
+
+1. Choose **Back up in this tab**, review the privacy notice and confirm. One snapshot replaces the previous one in `sessionStorage["issue-workbench:template-tab:v1"]`. It contains the repository, filename, template source and current answers in plain text. Later edits do not update it. A local warning may miss sensitive information.
+2. After reloading the same address in the same tab, open **Templates** and choose **Restore backup**. It works offline, reparses the saved source and checks the shape of every answer before replacing the form. Confirm before replacing active edits. Check required fields again. The saved copy may differ from the latest repository version.
+3. **Delete backup** removes only the snapshot. Confirming **Clear drafts** also removes this tab’s backup and the open form. Scripts on the same origin can read session storage. Browsers may copy or restore sessions. Avoid shared devices and delete the backup explicitly. A new tab, changed address or closed session may not have the backup.
+4. The JSON snapshot is limited to 524,288 UTF-16 code units. A browser may impose a smaller quota or block storage, especially on `file://`. If a save fails, copy your answers. Damaged or incompatible data leaves the open form unchanged.
 
 ### Template limits
 
 - The reader checks only the default branch’s `.github/ISSUE_TEMPLATE` directory, examines at most 1,000 entries and lists up to 50 regular `.md`, `.yml` or `.yaml` files. It skips `config.yml` and `config.yaml`. A missing directory or empty list does not rule out project instructions elsewhere. Check the README.
 - Filenames are limited to 255 UTF-16 code units. Start with a letter, number, underscore or hyphen. The remaining characters may also include combining marks, spaces, periods and parentheses. Consecutive periods are disallowed. Files must be UTF-8 without NUL, at most 128 KiB.
 - YAML is limited to a single document, 4,096 lines (including a trailing empty line), 10 nested collection levels including the root, 80 body entries including Markdown, and 128 options per field. Use spaces for indentation. The reader accepts simple mappings and lists, quoted or plain single-line text, common `|` and `>` blocks and a few inline forms. Double quotes support fixed-width hexadecimal escapes such as `\x21`, `\u4E2D` and `\U0001F331`. Single quotes and block text preserve backslashes.
+- The metadata keys `labels`, `assignees` and `projects` accept string arrays or nonempty comma-separated text. Flat inline lists allow quoted commas, brackets and escaped quotes. A boolean `textarea.render` is a nonstandard display hint. The reader flags it and ignores formatting while checking explicit rules. It does not apply labels, assignments, projects or code formatting. See [GitHub’s issue form syntax](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms) and [form schema](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-githubs-form-schema).
 - Supported controls are Markdown instructions, `input`, `textarea`, single- and multiple-choice `dropdown` and `checkboxes`. The check looks for nonblank text or a valid selection when `validations.required: true` is set. A checkbox group counts as one field and needs every option marked `required: true`. Prefilled values and supported defaults count. The check does not judge accuracy or enforce title hints.
-- This is a YAML subset. Tabs, anchors, aliases, tags, complex inline collections, multiline quoted strings, invalid escapes, duplicate keys, unknown controls and unsupported validation rules can prevent parsing. Markdown files and rejected forms show source for manual review with **no required-field check**. A recognized form without explicit requirements also asks for manual review. Wording and stars never create rules.
+- This is a YAML subset. Tabs, anchors, aliases, tags, complex inline collections, multiline quoted strings, invalid escapes, duplicate keys, unknown controls and unsupported validation rules can prevent parsing. File uploads, group-level checkbox validations and unsupported defaults (including a default with None or n/a) are outside the supported subset. Markdown files and rejected forms show source for manual review with **no required-field check**. A recognized form without explicit requirements also asks for manual review. Wording and stars never create rules.
 
 ## Write and export
 
 1. Choose **Write issue**. Changing languages updates labels and generated headings while preserving your text. **Bug report** and **Feature request** keep separate drafts.
-2. Enter a title and fill in the starred fields. Select the progress indicator or **Check fields** to mark empty required fields and focus the first one. You can export a partial draft.
+2. Enter a title and fill in the starred fields. Select the progress indicator or **Check fields** to mark empty required fields and focus the first one. You can export a partial draft. A complete indicator checks presence only. Verify the facts yourself.
 3. Review the live preview and toggle **Source** to see the exact Markdown. The preview supports headings, lists, quotes, emphasis and code. Links, images and HTML stay as text. Rendering on GitHub may differ.
 4. Review privacy warnings, then choose **Copy Markdown** or **Download .md**. The export includes the title as a heading and only filled sections. If clipboard access fails, copy the selected text manually with Ctrl+C or Cmd+C.
 
 ## Privacy and limits
 
-**Local drafts.** The browser saves both drafts, the editor’s repository name, language and selected built-in template in plain text under `localStorage["issue-workbench:v1"]`. Discovery keywords, search results, warnings and temporary repository form answers are not saved by the app. If saving fails, export before leaving. On a shared device, confirm **Clear drafts** to remove both drafts, the repository and saved preferences. Downloads and clipboard contents remain.
+**Local drafts.** The browser saves both drafts, the editor’s repository name, language and selected built-in template in plain text under `localStorage["issue-workbench:v1"]`. Discovery queries, search results and warnings are not saved. Only a confirmed manual backup stores template answers in session storage. If saving fails, export before leaving. **Clear drafts** removes both drafts, the repository, preferences and this tab’s manual backup after confirmation. It cannot remove other tabs’ copies, downloads or clipboard contents.
 
 **Local checks.** Rules flag possible credentials, email addresses, phone numbers, IP addresses and user folder paths in the active draft and repository. **They can miss sensitive information and raise false alarms.** Warnings do not redact the saved draft or export and do not stop autosave. Remove private details before pasting logs, copying or sharing.
 
 **Public GitHub requests.** Each action below sends a separate anonymous GET to `api.github.com`. Discovery sends the keywords and filters to `/search/repositories`. Template listing sends the repository and directory to the Contents API. Reading adds the selected filename. Local privacy warnings in these inputs block the corresponding request. No GitHub credentials are requested or stored. The app sends no cookies, referrer, model key, draft body or template answers to the API. GitHub can see your IP address. Opening an external link visits GitHub in your browser.
+
+**Recovery.** GitHub requests time out after 15 seconds. A failed refresh with unchanged search inputs keeps previous project or issue results in memory and marks them as possibly outdated. Stale issue links are excluded from new model previews. Editing the search inputs clears results. Missing or filtered data may be incomplete. A failed template request keeps the displayed form. Leaving the page cancels pending lookups. Returning online never triggers a retry.
+
+For rate limits, use the suggested local date and time when available. The app uses a valid `Retry-After` delay or HTTP date, falling back to `X-RateLimit-Reset` for rate limits. A 503 response can also provide `Retry-After`. Browser access to response headers varies. Without a usable reset time, wait at least a minute and increase the wait if still limited. Retry manually. Redirects are refused, so check for repository renames if a request fails.
 
 **Similar issue search.** In **Write issue**, enter a public repository in `owner/repo` format and review the displayed title keywords. Only activating **Search** sends a request to `/search/issues`. A warning in the title or repository blocks the request.
 
@@ -80,19 +90,31 @@ The app keeps the endpoint, model names and optional key in memory only. Changin
 
 ### Check what will leave the browser
 
-Choose **Review requests** for a local preview. Check the destination, model names, cost warning and all three complete request bodies. The key is hidden. The local check flags entire fields for omission. A flagged draft field has an empty value and a `withheld` marker. A flagged candidate title removes that candidate entirely. The repository name is checked locally and excluded from model requests.
+Choose **Review requests** to preview the destination, model IDs, cost warning and all three request bodies locally. The preview hides the temporary key. The editor’s repository field is excluded from model requests. **Local checks and model reviews can both miss sensitive information.** Review every request before confirming. A provider can see any sensitive text that remains.
 
 | Reviewer | Data included after local checks |
 | --- | --- |
-| Duplicates | Draft title and the number, state and title of each available GitHub candidate. Run GitHub search separately to get candidates. Without a usable title or candidates, this role can only suggest search terms. |
-| Missing details | Structured fields of the current draft, including its title. |
-| Privacy review | Structured fields of the current draft, including its title. This reviewer can see text that local rules missed. |
+| Duplicates | The trimmed draft title and each available candidate’s number, state and title. Run GitHub search separately. A flagged candidate title excludes that entire candidate. A blank or flagged draft title produces `{"title":"","candidates":[]}` with no `withheld` marker. Without a usable title or candidates, the reviewer is asked to suggest search terms only. |
+| Missing details | The built-in template type and structured draft fields, including the title. |
+| Privacy review | The same template type and fields as Missing details. |
+
+For **Missing details** and **Privacy review**, a flagged field keeps `id`, `label` and `required`, adds `"withheld": true` and omits the `value` property entirely. An unflagged empty field still includes `"value": ""`.
 
 **Select Confirm & send 3 requests only if you are comfortable sharing all three bodies.** This starts three independent, concurrent POST requests that may each incur a charge. The app treats draft text and candidate titles as untrusted data. Models may still misinterpret them or give inaccurate advice.
 
-Each request has a 45-second timeout. Successful reviews remain visible if another fails. For authentication, rate limit, service or network errors, check the key, quota, endpoint and provider’s CORS settings before retrying. The service must return non-streaming JSON with text in `choices[0].message.content`. Use **Cancel remaining** to stop waiting. Editing the draft or changing templates cancels pending reviews and clears old results. Cancellation cannot recall data already sent or guarantee that charges will be waived.
+Each role has a 45-second timeout. A successful response needs non-streaming JSON with nonblank text in `choices[0].message.content`. The progress count includes all finished requests. The final count includes only roles that returned usable text.
 
-The app collects the first line of each successful review into **Combined suggestions** locally. No fourth model call is made. **Acknowledge review** only marks the review as read. Reviewers never edit your text or submit an issue.
+- The app shows a local status for access errors (401/403), rate limits (429), other service errors, network or CORS failures, unusable responses, timeouts and cancellations. It does not display the provider’s error body. Successful replies remain visible if other roles fail.
+- **Cancel remaining** stops waiting for unfinished requests. It cannot recall data already sent or guarantee that charges will be waived. Editing the draft or switching built-in templates cancels pending reviews and clears the results.
+
+### Reply and summary limits
+
+Both limits count UTF-16 code units. Some characters, including many emoji, use two units.
+
+- **Individual reply.** The app masks exact matches of the temporary key before measuring the text. If it exceeds 4,000 units, the app takes the first 3,999, drops a trailing high surrogate if present and appends `…`. The displayed reply is at most 4,000 units including the ellipsis.
+- **Combined suggestions.** Once all three requests finish, the app creates one entry per role locally, even if all three fail. For each success, it trims the displayed text and takes its first line. If that line exceeds 240 units, it keeps the first 240 and adds `…` outside that limit. This cut can split a two-unit character. Failed, timed-out or cancelled roles show their status. No fourth model call is made.
+
+**Acknowledge review** only marks the review as read. Reviewers never edit your text or submit an issue.
 
 ## Test
 
@@ -104,10 +126,13 @@ node --test tests/*.test.cjs
 
 With the local server running, open [the browser tests](http://127.0.0.1:8000/tests/browser.html) and check the summary for failures. Mock GitHub responses cover discovery filters and links, separate list and read requests, similar issues, empty results, network failures and rate limits. Small original YAML examples exercise Unicode escapes, explicit requirements, manual fallback, preserving answers across listings and failed reads, and keeping or replacing edits. The tests simulate the leave-warning event. Whether the native prompt appears depends on the browser. They also simulate storage, clipboard, downloads and model requests, including consent, concurrent reviews, partial failure, cancellation and key handling. No live GitHub or model service is contacted or verified by these tests.
 
-If Chrome is installed, run the optional direct-file regression test. It loads the original page, then uses a temporary copy and isolated profile to test a title-only draft, automatic saving, page reload and reopening. It also checks a simulated YAML form with a Unicode escape, a required field and retained answers after listing and reading again. You can pass the full path to the Chrome executable as the first argument. These tests do not contact GitHub.
+The optional commands below use an installed Chrome or Edge with an isolated temporary profile. Pass the browser name or executable path. The HTTP suite starts its own short-lived loopback server. It also covers manual backup consent, invalid snapshots, quota failures, offline restoration, stale results and rate-limit hints. The direct-file test loads the original page, then uses a temporary copy to check title-only autosave, reload, template validation, relisting, actual session storage recovery, deletion and reopening. Automated tests use synthetic data and no live GitHub or model service. Both browsers use Chromium. These checks do not cover Firefox, Safari, mobile devices or native leave prompts.
 
 ```sh
-node tests/file-reload.cjs
+node tests/browser-run.cjs chrome
+node tests/browser-run.cjs edge
+node tests/file-reload.cjs chrome
+node tests/file-reload.cjs edge
 ```
 
 ### Manual checks

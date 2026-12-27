@@ -137,6 +137,15 @@
         <p class="note" data-i18n="templateScope"></p>
       </section>
       <p id="template-status" class="feedback" role="status"></p>
+      <section class="card compact" id="template-backup" hidden aria-labelledby="backup-heading">
+        <h2 id="backup-heading" data-i18n="backupHeading"></h2>
+        <p class="note" data-i18n="backupHelp"></p>
+        <div class="form-buttons">
+          <button type="button" id="restore-template" class="secondary" data-i18n="backupRestore"></button>
+          <button type="button" id="delete-backup" class="quiet" data-i18n="backupDelete"></button>
+        </div>
+      </section>
+      <p id="backup-status" class="feedback" role="status"></p>
       <section class="card compact" id="template-guide">
         <h2><svg class="icon"><use href="#i-help"/></svg><span data-i18n="templateGuide"></span></h2>
         <p class="note" data-i18n="templateGuideBody"></p>
@@ -147,6 +156,7 @@
         <section class="card compact" id="template-fields" hidden>
           <h2 id="form-name"></h2><p class="note" id="form-description"></p>
           <p id="form-title" class="note"></p>
+          <p id="form-render-note" class="note" data-i18n="templateRenderNote" hidden></p>
           <p data-i18n="templateLocal" class="note form-warning"></p>
           <div id="template-form"></div>
           <p id="template-sensitive" class="note" data-i18n="templatePII" hidden></p>
@@ -154,6 +164,7 @@
           <div class="form-buttons">
             <button type="button" id="check-template" class="primary" data-i18n="templateCheck" hidden></button>
             <button type="button" id="copy-template" class="secondary"><svg class="icon"><use href="#i-copy"/></svg><span data-i18n="templateCopy"></span></button>
+            <button type="button" id="backup-template" class="secondary" data-i18n="backupSave"></button>
           </div>
         </section>
         <section class="card compact">
@@ -281,6 +292,15 @@
     <span>Issue Workbench <span aria-hidden="true">·</span> MIT License</span>
     <button class="quiet" type="button" id="about" data-i18n="about">使用与隐私说明</button>
   </footer>
+  <dialog id="backup-dialog" aria-labelledby="backup-title" aria-describedby="backup-notice">
+    <h2 id="backup-title"></h2>
+    <p id="backup-notice"></p>
+    <p id="backup-sensitive" class="note" data-i18n="backupSensitive" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary dismiss" data-i18n="cancel" autofocus></button>
+      <button type="button" class="primary" id="confirm-backup"></button>
+    </div>
+  </dialog>
   <dialog id="template-replace-dialog" aria-labelledby="replace-heading" aria-describedby="replace-notice">
     <h2 id="replace-heading" data-i18n="replaceHeading"></h2>
     <p id="replace-notice" data-i18n="replaceNotice"></p>

@@ -14,7 +14,7 @@ async function runTests() {
   const requests = [];
   const title = "Modal loses focus";
   const issueUrl = "https://github.com/example/demo/issues/17";
-  let clipboard, download, blob, frame, app, response, rejectClipboard, rejectStorage;
+  let clipboard, download, blob, frame, app, response, rejectClipboard, rejectStorage, rejectRemoval;
   let passed = 0, failed = 0;
   const fetchMock = async url => {
     requests.push(new URL(url));
@@ -35,7 +35,10 @@ async function runTests() {
           if (String(key).includes(mockKey) || String(value).includes(mockKey)) storedKey = true;
           store.set(key, String(value));
         },
-        removeItem: key => store.delete(key)
+        removeItem: key => {
+          if (rejectRemoval && store === session) throw new Error("Blocked");
+          store.delete(key);
+        }
       } });
     }
     win.fetch = fetchMock;
@@ -189,6 +192,20 @@ async function runTests() {
       "Cancellation aborts every pending role and ends the review");
     check(await until(() => get("storage").dataset.state === "saved") && !storedKey,
       "Draft autosave never writes the model key to local or session storage");
+    app.fetch = fetchMock;
+    type("title", draftTitle);
+    response = "ok";
+    click("search");
+    await until(() => get("results").querySelector("a"));
+    response = "offline";
+    click("search");
+    await until(() => !get("search").disabled);
+    const beforePreview = requests.length;
+    prepare("");
+    check(get("results").querySelector("a") && !get("payload").textContent.includes(title) &&
+      get("payload").textContent.includes(draftTitle) && requests.length === beforePreview,
+      "Previously cached issues are visible after failure but excluded from new model previews");
+    get("agent-confirm").querySelector(".dismiss").click();
     click("clear");
     click("confirm-clear");
     check(!get("api-key").value && !get("title").value, "Clear also erases the in-memory model key");
@@ -229,6 +246,7 @@ body:
     validations: { required: true }`,
       "report.yml": String.raw`name: "\U0001F331 Field guide"
 description: Report a problem
+labels: garden, notes
 body:
   - type: input
     attributes:
@@ -242,6 +260,7 @@ body:
         - label: Optional choice
         - label: Required choice
           required: true`,
+      "format.yml": "name: Format\nbody:\n  - type: textarea\n    attributes:\n      label: Notes\n      render: true\n    validations: { required: true }",
       "unknown.yml": "name: Other\ndescription: Other form\nbody:\n  - type: unknown-control",
       "notes.md": "## Required steps\n\n<b>Plain text only</b>"
     };
@@ -261,11 +280,12 @@ body:
       if (scenario === "no-files") return Response.json([]);
       if (scenario === "network") throw new app.TypeError("Offline");
       if (scenario === "limited") return new Response(null, { status: 429 });
+      if (scenario === "retry") return new Response(null, { status: 429, headers: { "Retry-After": "90" } });
       if (url.pathname === "/search/repositories") {
         const items = scenario === "empty" ? [] : [{
           full_name: repo, html_url: home, private: false, visibility: "public",
           description: "<b data-fixture>Local notes</b>", language: "JavaScript", archived: false,
-          stargazers_count: 321, updated_at: "2025-05-06T00:00:00Z"
+          stargazers_count: scenario === "refreshed" ? 654 : 321, updated_at: "2025-05-06T00:00:00Z"
         }];
         return Response.json({ total_count: items.length, incomplete_results: false, items });
       }
@@ -363,10 +383,14 @@ body:
     check(await listTemplates() && get("template-file").value === "report.yml" && partial() && !replacing(),
       "Relisting keeps a partial answer, selected file and required warning");
     check(wouldWarnOnLeave(), "Unsaved template edits request the browser's leave warning");
-    scenario = "network";
-    check(await listTemplates() && !get("read-template").disabled && partial() &&
-      /network|connect/i.test(get("template-status").textContent),
-      "A failed refresh keeps the previous selection and answers");
+    for (const [mode, expected] of [
+      ["retry", /try again after .*\d+:\d+/i], ["limited", /minute/i], ["network", /network|connect/i]
+    ]) {
+      scenario = mode;
+      check(await listTemplates() && get("template-file").value === "report.yml" &&
+        !get("read-template").disabled && partial() && expected.test(get("template-status").textContent),
+        "A failed template refresh explains retry timing and keeps the selection and edits · " + mode);
+    }
     check(await readTemplate() && partial() && !replacing() &&
       /network|connect/i.test(get("template-status").textContent),
       "A failed read cannot discard edits");
@@ -378,7 +402,7 @@ body:
       boxes()[0]?.checked && boxes()[1]?.checked && complete() &&
       get("template-location").textContent.includes("report.yml") &&
       get("template-source").textContent === files["report.yml"];
-    check(complete(), "Supported requirements can be completed");
+    check(complete() && /accuracy/i.test(status()), "Completion explicitly leaves accuracy to the user");
     check(await readTemplate() && !replacing() && reportKept(),
       "Rereading the same file preserves answers and check state without prompting");
     const beforeLanguage = calls.length;
@@ -416,6 +440,11 @@ body:
         click("lang-en");
       }
     }
+    select("template-file", "format.yml");
+    check(await readTemplate() && visible("form-render-note") && /boolean render/.test(get("form-render-note").textContent),
+      "Nonstandard formatting is disclosed separately from validation");
+    click("check-template");
+    check(/missing/i.test(status()), "A boolean display hint does not suppress a requirement");
     select("template-file", "optional.yml");
     check(await readTemplate() && visible("check-template"), "An optional-only form can be inspected");
     click("check-template");
@@ -476,6 +505,33 @@ body:
     check(![...storage.values(), ...session.values()].some(value => value.includes("Version one")),
       "Template answers stay out of draft and session storage");
     click("nav-discover");
+    const repoStatus = () => get("repo-status").textContent;
+    async function refreshProjects(mode) {
+      scenario = mode;
+      const before = calls.length;
+      click("find-repos");
+      return await until(() => !get("find-repos").disabled && calls.length === before + 1);
+    }
+    check(await refreshProjects("network") && /network|connect/i.test(repoStatus()) &&
+      /previous results/i.test(repoStatus()) && results.textContent.includes("321"),
+      "A failed refresh labels the previous project results");
+    check(await refreshProjects("refreshed") && results.textContent.includes("654") &&
+      !/previous results/i.test(repoStatus()), "A successful refresh replaces stale project results");
+    scenario = "defer";
+    click("find-repos");
+    const pending = calls.at(-1);
+    const beforeOnline = calls.length;
+    app.dispatchEvent(new app.Event("pagehide"));
+    finishLater(Response.json({ total_count: 0, items: [] }));
+    app.dispatchEvent(new app.Event("online"));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(pending.options.signal.aborted && !get("find-repos").disabled && /cancelled/i.test(repoStatus()) &&
+      results.textContent.includes("654") && calls.length === beforeOnline,
+      "Page hide cancels a project refresh and reconnecting does not retry it");
+    type("repo-keyword", "editor");
+    check(!results.childElementCount && !repoStatus() && calls.length === beforeOnline,
+      "A new query immediately clears the old projects without fetching");
+    check(await refreshProjects("ok") && results.textContent.includes(repo), "Manual project search resumes normally");
     scenario = "defer";
     click("find-repos");
     const delayedSearch = calls.at(-1);
@@ -488,6 +544,107 @@ body:
     check(get("title").value === title && get("description").value === draft &&
       !get("source").textContent.includes("Version one"), "Template checks never rewrite the issue draft");
     app.fetch = fetchMock;
+  }
+
+  async function testBackup(load) {
+    frame.style.cssText = "position:fixed;left:-2000px;top:0;width:320px;height:700px;border:0;visibility:hidden";
+    frame.hidden = false;
+    const key = "issue-workbench:template-tab:v1";
+    const source = [
+      "name: Sample", "body:", "- type: textarea", "  attributes:", "    label: Note",
+      "  validations: { required: true }", "- type: checkboxes", "  attributes:", "    label: Review",
+      "    options:", "      - label: Seen", "        required: true",
+      "- type: dropdown", "  attributes:", "    label: Routes", "    multiple: true",
+      '    options: ["East, West", South]'
+    ].join("\n");
+    const item = { type: "file", name: "memo.yaml", path: ".github/ISSUE_TEMPLATE/memo.yaml" };
+    const note = () => get("template-form").querySelector("textarea");
+    const boxes = () => get("template-form").querySelectorAll("input[type=checkbox]");
+    const before = requests.length;
+    let calls = 0;
+    app.fetch = async () => Response.json(++calls === 1 ? [item] :
+      { ...item, encoding: "base64", content: btoa(source), size: source.length });
+    click("lang-en");
+    type("template-repo", "sample/notes");
+    click("list-templates");
+    await until(() => !get("template-file").disabled);
+    get("template-file").value = item.name;
+    get("template-file").dispatchEvent(new app.Event("change"));
+    click("read-template");
+    await until(note);
+    type(note().id, "reader@example.invalid");
+    click("backup-template");
+    check(get("backup-dialog").clientWidth > 0 && get("backup-dialog").scrollWidth <= get("backup-dialog").clientWidth &&
+      app.document.documentElement.scrollWidth <= 320, "Consent and backup controls fit a narrow screen");
+    check(get("backup-dialog").open && !get("backup-sensitive").hidden &&
+      /plain text/i.test(get("backup-notice").textContent) && !session.has(key),
+      "Backup consent describes storage and flags sensitive text before any write");
+    get("backup-dialog").querySelector(".dismiss").click();
+    check(!session.has(key), "Cancelling the backup writes nothing");
+    type(note().id, "Trial note");
+    boxes()[0].click();
+    boxes()[1].click();
+    click("backup-template");
+    click("confirm-backup");
+    const saved = session.get(key);
+    check(saved?.includes("Trial note") && !saved.includes("Original draft") &&
+      !saved.includes(mockKey) && ![...storage.values()].some(v => v.includes("Trial note")),
+      "Only the selected form snapshot enters tab storage");
+    type(note().id, "Newer note");
+    check(saved === session.get(key), "Later edits never update a manual backup");
+    rejectStorage = true;
+    click("backup-template");
+    click("confirm-backup");
+    rejectStorage = false;
+    check(saved === session.get(key) && note().value === "Newer note" &&
+      get("backup-status").classList.contains("error"), "Quota failure preserves both edits and the previous backup");
+    click("restore-template");
+    check(get("template-replace-dialog").open && note().value === "Newer note",
+      "Restoring over active edits also requires consent");
+    click("keep-template");
+    for (const corrupt of ["{", "x".repeat(524289), saved.replace("memo.yaml", "../memo.yaml"),
+      saved.replace("textarea", "unknown"), saved.replace("[0]", "[9]")]) {
+      session.set(key, corrupt);
+      click("restore-template");
+      check(!get("template-replace-dialog").open && note().value === "Newer note" &&
+        /damaged/i.test(get("backup-status").textContent), "Invalid snapshot cannot overwrite an answer");
+    }
+    session.set(key, saved);
+    await load();
+    click("nav-templates");
+    check(!get("template-backup").hidden && !note() && !get("template-source").textContent,
+      "Reload offers a backup without displaying private answers");
+    click("restore-template");
+    check(note()?.value === "Trial note" && boxes()[0].checked && boxes()[1].checked &&
+      !boxes()[2].checked && !get("template-check-status").textContent &&
+      /unverified/i.test(get("template-location").textContent), "Offline restore rebuilds answers without restoring an old pass");
+    click("check-template");
+    check(/complete/i.test(get("template-check-status").textContent) &&
+      requests.length === before && calls === 2, "Restored answers can be checked without a request");
+    type(note().id, "Uncommitted");
+    click("restore-template");
+    click("replace-template");
+    check(note().value === "Trial note" && !get("template-check-status").textContent,
+      "Confirming replacement restores the saved version and requires a new check");
+    click("lang-zh");
+    check(get("template-location").textContent.includes("本地备份"), "Chinese labels identify the offline version");
+    rejectRemoval = true;
+    click("delete-backup");
+    click("confirm-backup");
+    rejectRemoval = false;
+    check(session.has(key) && get("backup-status").classList.contains("error"),
+      "Denied removal is reported without claiming success");
+    click("delete-backup");
+    click("confirm-backup");
+    check(!session.has(key) && note().value === "Trial note" && get("template-backup").hidden,
+      "Deleting the backup leaves the live form intact");
+    click("backup-template");
+    click("confirm-backup");
+    click("nav-write");
+    click("clear");
+    click("confirm-clear");
+    check(!session.has(key) && !note() && get("template-backup").hidden,
+      "Confirmed Clear drafts also removes the manual template backup");
   }
 
   try {
@@ -608,6 +765,36 @@ body:
       check(await until(() => expected.test(get("search-status").textContent)),
         "Search feedback · " + scenario);
     }
+    const issueStatus = () => get("search-status").textContent;
+    const hasIssue = () => get("results").querySelector("a")?.href === issueUrl;
+    async function refreshIssues(mode) {
+      const before = requests.length;
+      response = mode;
+      click("search");
+      return await until(() => !get("search").disabled && requests.length === before + 1);
+    }
+    check(await refreshIssues("ok") && hasIssue(), "An explicit retry recovers issue search");
+    check(await refreshIssues("offline") && hasIssue() && /previous results/i.test(issueStatus()) &&
+      /network|connect/i.test(issueStatus()), "A failed refresh labels the previous issue results");
+    check(await refreshIssues("limited") && hasIssue() && /previous results/i.test(issueStatus()) &&
+      /minute/i.test(issueStatus()), "Rate limits without a retry time keep issues and advise waiting");
+    check(await refreshIssues("ok") && hasIssue() && !/previous results/i.test(issueStatus()),
+      "A successful issue refresh clears the stale warning");
+    let issueSignal, finishIssues;
+    app.fetch = (url, options) => new Promise(resolve => {
+      requests.push(new URL(url));
+      issueSignal = options.signal;
+      finishIssues = resolve;
+    });
+    click("search");
+    const beforeOnline = requests.length;
+    app.dispatchEvent(new app.Event("pagehide"));
+    finishIssues(Response.json({ total_count: 0, items: [] }));
+    app.fetch = fetchMock;
+    app.dispatchEvent(new app.Event("online"));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(issueSignal.aborted && !get("search").disabled && /cancelled/i.test(issueStatus()) &&
+      hasIssue() && requests.length === beforeOnline, "Page hide cancels issue search without an automatic retry");
 
     click("clear");
     get("clear-dialog").querySelector(".dismiss").click();
@@ -643,6 +830,7 @@ body:
     check(!get("template-form").childElementCount && !get("template-source").textContent &&
       !get("template-check-status").textContent && requests.length === beforeLoad,
       "Reload does not restore or refetch temporary template answers");
+    await testBackup(load);
   } catch (error) {
     check(false, "Stopped · " + error.message);
   } finally {

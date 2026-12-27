@@ -49,22 +49,51 @@
     return Object.assign(new Error(code), { code });
   }
 
+  function retryAfter(value, now) {
+    if (!value) return;
+    if (/^\d+$/.test(value)) {
+      const time = now + Number(value) * 1000;
+      if (time > now && time <= 8.64e15) return time;
+      return;
+    }
+    // Date.parse alone accepts unrelated strings such as "2030-01-01".
+    // Require a valid HTTP date in the standard format emitted by toUTCString.
+    const time = Date.parse(value);
+    if (time > now && new Date(time).toUTCString() === value) return time;
+  }
+
   function responseError({ status, headers }, message) {
     if (status === 404 || status === 422) return failure("missing");
-    const after = headers?.get("Retry-After");
-    const limited = headers?.get("X-RateLimit-Remaining") === "0" ||
-      after || /rate limit|abuse detection/i.test(message);
-    if (status !== 429 && !(status === 403 && limited)) return failure("api");
-
-    const error = failure("rate");
-    let retryAt = Number(headers?.get("X-RateLimit-Reset")) * 1000;
-    if (after) retryAt = /^\d+$/.test(after) ? Date.now() + Number(after) * 1000 : Date.parse(after);
-    if (retryAt > Date.now() && retryAt <= 8.64e15) error.retryAt = retryAt;
+    const now = Date.now();
+    const after = retryAfter(headers?.get("Retry-After"), now);
+    const limited = status === 429 || (status === 403 && (
+      headers?.get("X-RateLimit-Remaining") === "0" ||
+      (typeof message === "string" && /rate limit|abuse detection/i.test(message)) ||
+      (!message && after !== undefined)
+    ));
+    const error = failure(limited ? "rate" : "api");
+    if (after && (limited || status === 503)) {
+      error.retryAt = after;
+    } else if (limited) {
+      const reset = headers?.get("X-RateLimit-Reset");
+      const time = /^\d+$/.test(reset) ? Number(reset) * 1000 : 0;
+      if (time > now && time <= 8.64e15) error.retryAt = time;
+    }
     return error;
   }
 
+  // This is advice only. Never schedule a request on behalf of the user.
+  function retryHint(t, code, retryAt, locale) {
+    if ((code === "rate" || code === "api") && Number.isFinite(retryAt) &&
+        retryAt > 0 && retryAt <= 8.64e15) {
+      return t("retry", new Date(retryAt).toLocaleString(locale));
+    }
+    return code === "rate" ? t("rateWait") : "";
+  }
+
   function rank(data, repo, title) {
-    if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total_count) || data.total_count < 0) {
+    if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total_count) ||
+        data.total_count < data.items.length) {
       throw failure("api");
     }
     const source = bigrams(title);
@@ -86,7 +115,8 @@
     items.sort((a, b) => b.score - a.score); // Stable ties keep GitHub's best-match order.
     return {
       items: items.slice(0, 8), total: data.total_count,
-      incomplete: data.incomplete_results === true || items.length !== data.items.length
+      incomplete: data.incomplete_results === true || items.length !== data.items.length ||
+        (data.total_count > 0 && !items.length)
     };
   }
 
@@ -124,7 +154,7 @@
     return rank(await githubJSON(url, options), repo, title);
   }
 
-  const api = Object.freeze({ validRepo, keywords, search, githubJSON });
+  const api = Object.freeze({ validRepo, keywords, search, githubJSON, retryHint });
   globalThis.IssueSearch = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

@@ -133,7 +133,7 @@
     }
   }
 
-  const api = Object.freeze({ languages, search, list, read });
+  const api = Object.freeze({ languages, search, list, read, allowedFile });
   globalThis.PublicRepos = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { validRepo, keywords, search } = require("../github.js");
+const { validRepo, keywords, search, retryHint } = require("../github.js");
 
 const repo = "demo/editor";
 const title = "Export CSV fails after a restart";
@@ -107,6 +107,19 @@ test("rejects untrusted links, invalid rows, duplicates and pull requests", asyn
   assert.equal(reply.incomplete, true);
 });
 
+test("filtered or missing results never establish that there are no similar issues", async () => {
+  for (const reply of [
+    results([], { total_count: 2 }),
+    results([], { incomplete_results: true }),
+    results([issue(2, title, { pull_request: {} })])
+  ]) {
+    const data = await lookup(() => reply);
+    assert.deepEqual(data.items, []);
+    assert.equal(data.incomplete, true);
+  }
+  await assert.rejects(lookup(() => results([issue(2, title)], { total_count: 0 })), { code: "api" });
+});
+
 test("reports primary and secondary rate limits with optional retry times", async () => {
   const reset = Math.floor(Date.now() / 1000) + 600;
   await assert.rejects(lookup(() => new Response("", { status: 403, headers: {
@@ -119,6 +132,59 @@ test("reports primary and secondary rate limits with optional retry times", asyn
     "Retry-After": "60"
   } })), e => e.code === "rate" && e.retryAt >= start + 60_000);
   await assert.rejects(lookup(() => new Response("", { status: 429 })), { code: "rate" });
+});
+
+test("Retry-After dates and seconds take precedence, invalid or elapsed values fall back to reset", async () => {
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  const date = new Date((reset + 300) * 1000);
+  const headers = { "X-RateLimit-Reset": String(reset) };
+  const limited = after => lookup(() => new Response(null, { status: 429, headers: {
+    ...headers, "Retry-After": after
+  } }));
+  await assert.rejects(limited(date.toUTCString()), { code: "rate", retryAt: date.valueOf() });
+  const start = Date.now();
+  await assert.rejects(limited("120"), error => error.code === "rate" &&
+    error.retryAt >= start + 120_000 && error.retryAt <= Date.now() + 120_000);
+  for (const after of ["0", "-1", "1.75", "9999-01-01", "oops", "9".repeat(40),
+    new Date(0).toUTCString(), date.toUTCString().replace("GMT", "PST")]) {
+    await assert.rejects(limited(after), { code: "rate", retryAt: reset * 1000 });
+  }
+  for (const bad of ["0", "3e9", "abc", "9".repeat(40)]) {
+    await assert.rejects(lookup(() => new Response(null, { status: 429,
+      headers: { "X-RateLimit-Reset": bad } })), err => err.code === "rate" && err.retryAt === undefined);
+  }
+});
+
+test("permission errors and 503 retry guidance are distinct from rate limits and never cause a retry", async () => {
+  const later = new Date(Math.floor(Date.now() / 1000) * 1000 + 120_000);
+  const headers = { "Retry-After": later.toUTCString() };
+  let calls = 0;
+  const load = response => lookup(() => { calls++; return response; });
+  await assert.rejects(load(Response.json({ message: "Access denied" }, { status: 403, headers })),
+    err => err.code === "api" && err.retryAt === undefined);
+  await assert.rejects(load(new Response(null, { status: 403, headers })),
+    { code: "rate", retryAt: later.valueOf() });
+  await assert.rejects(load(new Response(null, { status: 503, headers })),
+    { code: "api", retryAt: later.valueOf() });
+  await assert.rejects(load(new Response(null, { status: 503, headers: {
+    "X-RateLimit-Reset": String(later.valueOf() / 1000)
+  } })), err => err.code === "api" && err.retryAt === undefined);
+  assert.equal(calls, 4);
+});
+
+test("retry hints include the local date, or give rate-specific fallback advice", () => {
+  const t = (key, value) => value ? key + " " + value : key;
+  const date = new Date(Date.now() + 86400_000);
+  for (const locale of ["zh-CN", "en"]) {
+    for (const code of ["rate", "api"]) {
+      assert.equal(retryHint(t, code, date.valueOf(), locale), "retry " + date.toLocaleString(locale));
+    }
+    for (const bad of [undefined, NaN, Infinity, -1, 1e18]) {
+      assert.equal(retryHint(t, "rate", bad, locale), "rateWait");
+      assert.equal(retryHint(t, "api", bad, locale), "");
+    }
+    assert.equal(retryHint(t, "network", undefined, locale), "");
+  }
 });
 
 test("distinguishes inaccessible repos, API errors, network failures and cancellation", async () => {

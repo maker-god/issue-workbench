@@ -47,16 +47,35 @@
     return value;
   }
 
-  function scalar(text) {
-    if (text.startsWith("[")) {
-      // Simple inline string lists only. Quoted items containing commas or
-      // nested structures must use a block list in this subset.
-      const list = /^\[(.*)\](?: +#.*)?$/.exec(text);
-      check(list);
-      if (!list[1].trim()) return [];
-      check(!/[[\]{}]|(?:^| )#/.test(list[1]));
-      return list[1].split(",").map(part => atom(part.trim()));
+  // Only flat, single-line lists. Find separators before decoding an item,
+  // so escaped quotes, commas and brackets inside quotes remain data.
+  function inlineList(text) {
+    const quoted = /"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/y;
+    const items = [];
+    let i = 1;
+    while (i < text.length) {
+      while (text[i] === " ") i++;
+      if (text[i] === "]") break;
+      const start = i;
+      if (text[i] === '"' || text[i] === "'") {
+        quoted.lastIndex = i;
+        check(quoted.test(text));
+        i = quoted.lastIndex;
+      } else {
+        while (i < text.length && text[i] !== "," && text[i] !== "]") i++;
+        check(!/[[{}]|(?:^| )#/.test(text.slice(start, i)));
+      }
+      items.push(atom(text.slice(start, i).trimEnd()));
+      while (text[i] === " ") i++;
+      if (text[i] === "]") break;
+      check(text[i++] === ",");
     }
+    check(/^\](?: +#.*)?$/.test(text.slice(i)));
+    return items;
+  }
+
+  function scalar(text) {
+    if (text.startsWith("[")) return inlineList(text);
     if (text.startsWith("{")) {
       const validation = /^\{ *required *: +(true|false) *\}(?: +#.*)?$/.exec(text);
       check(validation);
@@ -190,7 +209,10 @@
       required: false, options: []
     };
     if (type === "input") check(!/[\n\r]/.test(field.value));
-    if (attrs.render !== undefined) string(attrs.render, true);
+    // Some public templates use a boolean instead of a language name.
+    // This display hint cannot set or override any validation rule.
+    if (typeof attrs.render === "boolean") field.nonstandardRender = true;
+    else if (attrs.render !== undefined) string(attrs.render, true);
     if (validations !== undefined) {
       check(type !== "markdown" && type !== "checkboxes");
       keys(validations, ["required"]);
@@ -207,6 +229,7 @@
       if (type === "checkboxes") field.required = field.options.some(o => o.required);
       if (attrs.default !== undefined) {
         check(!field.multiple && Number.isInteger(attrs.default) && field.options[attrs.default]);
+        check(!field.options.some(o => /^(none|n\/a)$/i.test(o.label.trim())));
         field.value = field.options[attrs.default].label;
       }
     }
@@ -224,7 +247,10 @@
       for (const name of ["labels", "assignees", "projects"]) {
         const meta = doc[name];
         if (meta === undefined) continue;
-        check(isList(meta) && meta.every(value => typeof value === "string"));
+        // GitHub also allows comma-delimited strings for these three fields.
+        // Metadata is never applied or used to derive requirements.
+        const values = typeof meta === "string" ? meta.split(",") : meta;
+        check(isList(values) && values.every(value => typeof value === "string" && value.trim()));
       }
       if (doc.type !== undefined) string(doc.type, true);
       check(isList(doc.body) && doc.body.length > 0 && doc.body.length <= 80);
@@ -268,7 +294,27 @@
     return absent;
   }
 
-  const api = Object.freeze({ parse, missing });
+  // Session storage is untrusted. Validate every entry, including optional
+  // answers, against freshly parsed fields before touching the visible form.
+  function validAnswers(fields, values) {
+    if (!isList(values) || values.length !== fields.length) return false;
+    return fields.every((field, i) => {
+      const value = values[i];
+      if (field.type === "markdown") return value === "";
+      if (field.type === "checkboxes" || field.multiple) {
+        if (!isList(value) || value.length > field.options.length ||
+            new Set(value).size !== value.length) return false;
+        return value.every(v => field.multiple
+          ? field.options.some(o => o.label === v)
+          : Number.isInteger(v) && v >= 0 && v < field.options.length);
+      }
+      if (typeof value !== "string" || /[\r\0]/.test(value)) return false;
+      if (field.type === "dropdown") return !value || field.options.some(o => o.label === value);
+      return field.type === "textarea" || !value.includes("\n");
+    });
+  }
+
+  const api = Object.freeze({ parse, missing, validAnswers });
   globalThis.IssueForms = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

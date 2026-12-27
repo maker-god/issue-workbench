@@ -1,4 +1,4 @@
-// Optional regression check with a locally installed Chrome. No browser driver,
+// Optional regression check with locally installed Chrome or Edge. No browser driver,
 // running server, existing profile or real search is involved.
 "use strict";
 const assert = require("node:assert/strict");
@@ -8,33 +8,32 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { spawnSync } = require("node:child_process");
 
-const chrome = process.argv[2] || (process.platform === "win32"
-  ? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
-  : process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : "google-chrome");
+const { executable } = require("./browser-run.cjs");
+const browser = executable(process.argv[2] || "chrome");
 const root = path.resolve(__dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "issue-workbench-reload-"));
 const profile = path.join(temp, "profile");
 const title = "Only a title - refresh check";
 
 function render(file) {
-  const result = spawnSync(chrome, [
+  const result = spawnSync(browser, [
     "--headless", "--no-first-run", "--no-default-browser-check",
+    "--disable-extensions", "--disable-sync", "--host-resolver-rules=MAP * ~NOTFOUND",
     "--disable-background-networking", "--disable-component-update",
     "--user-data-dir=" + profile, "--virtual-time-budget=3000", "--dump-dom",
     pathToFileURL(file).href
   ], { encoding: "utf8", timeout: 25000, windowsHide: true });
   if (result.error) throw result.error;
-  assert.equal(result.status, 0, result.stderr.slice(-500));
+  assert.equal(result.status, 0, "Headless browser exited unexpectedly");
   assert.ok(result.stdout.includes('id="title"') && result.stdout.includes('id="steps"'),
-    "Chrome did not render the editor fields. " + result.stderr.slice(-300));
+    "The browser did not render the editor fields.");
   return result.stdout;
 }
 
 try {
   const entry = path.join(root, "index.html");
   render(entry);
-  console.log("PASS Chrome loaded the original index.html via file://");
+  console.log("PASS Browser loaded the original index.html via file://");
 
   // Instrument only an isolated copy. The real app handles input, autosave,
   // initialization after location.reload(), and all localStorage access.
@@ -86,6 +85,7 @@ try {
     const path = "/repos/example/notes/contents/" + directory;
     const item = { type: "file", name: "field.yml", path: directory + "/field.yml" };
     const source = String.raw`name: "\U0001F331 Seed"
+labels: examples, demo
 body:
   - type: input
     attributes:
@@ -116,6 +116,18 @@ body:
       return !button.disabled && !get("template-status").classList.contains("error");
     }
     get("nav-templates").click();
+    const answer = () => get("template-form").querySelector("input");
+    if (performance.getEntriesByType("navigation")[0].type === "reload") {
+      if (answer() || get("template-backup").hidden) return mark("not-offered");
+      get("restore-template").click();
+      if (answer()?.value !== "test variety" || listed || read ||
+          get("template-check-status").textContent) return mark("restore-failed");
+      get("delete-backup").click();
+      get("confirm-backup").click();
+      if (!get("template-backup").hidden || answer()?.value !== "test variety" ||
+          sessionStorage.getItem("issue-workbench:template-tab:v1") !== null) return mark("not-cleared");
+      return mark("preserved");
+    }
     const repo = get("template-repo");
     repo.value = "example/notes";
     repo.dispatchEvent(new Event("input"));
@@ -125,7 +137,6 @@ body:
     file.value = item.name;
     file.dispatchEvent(new Event("change"));
     if (!await request("read-template")) return mark("reading");
-    const answer = () => get("template-form").querySelector("input");
     if (get("template-source").textContent !== source) return mark("source-missing");
     if (!answer()) return mark("unrecognized");
     if (get("form-name").textContent !== "🌱 Seed") return mark("wrong-name");
@@ -138,12 +149,17 @@ body:
     if (!await request("read-template") || read !== 2) return mark("rereading");
     if (answer()?.value !== "test variety" || answer().getAttribute("aria-invalid") !== "false" ||
         get("template-replace-dialog").open) return mark("lost-on-read");
-    mark("preserved");
+    get("backup-template").click();
+    if (!get("backup-dialog").open || !get("template-backup").hidden) return mark("no-consent");
+    get("confirm-backup").click();
+    if (get("template-backup").hidden) return mark("no-backup");
+    location.reload();
   }
   fs.writeFileSync(path.join(temp, "check.js"), "(" + checkFileTemplate.toString() + ")();");
   const result = render(fixture).match(/data-form-check="([^"]+)"/)?.[1];
   assert.equal(result, "preserved", "Mock file:// template check failed at " + result);
   console.log("PASS file:// Unicode form, required rule, answers after listing and rereading");
+  console.log("PASS Confirmed session backup, offline restore after reload and explicit deletion");
   fs.writeFileSync(fixture, html);
   const reopened = render(fixture);
   assert.ok(reopened.includes("<h1>" + title + "</h1>"), "The saved title was not restored on reopen");

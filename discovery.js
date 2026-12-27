@@ -25,20 +25,24 @@
     const replacement = $("template-replace-dialog");
     const search = { status: $("repo-status") };
     const library = { status: $("template-status") };
+    const backup = { status: $("backup-status") };
+    const backupKey = "issue-workbench:template-tab:v1";
+    const backupLimit = 512 * 1024;
+    let deletingBackup = false;
 
     function paintMessage(channel) {
       const { message, status } = channel;
       status.textContent = message ? t(message.key, ...message.args) : "";
       status.classList.toggle("error", Boolean(message?.error));
       if (message?.partial) status.append(" ", t("partial"));
-      if (message?.retryAt) {
-        const time = new Date(message.retryAt).toLocaleTimeString(document.documentElement.lang);
-        status.append(" ", t("retry", time));
-      }
+      const hint = message && IssueSearch.retryHint(t, message.key, message.retryAt, document.documentElement.lang);
+      if (hint) status.append(" ", hint);
+      if (channel === search && message?.error && projects.length) status.append(" ", t("staleResults"));
       if (channel === library && displayed) {
         const { name, filename, notice } = displayed;
         const location = $("template-location");
         location.textContent = t("templateCurrent", name, filename);
+        if (displayed.restored) location.append(" · ", t("backupVersion"));
         // A directory or request message must not hide an unsupported-file warning.
         if (!template && notice !== message?.key) location.append(" · ", t(notice));
       }
@@ -51,6 +55,7 @@
       $("find-repos").disabled = Boolean(search.request);
       $("list-templates").disabled = Boolean(library.request);
       $("read-template").disabled = Boolean(library.request) || !file.value;
+      $("restore-template").disabled = $("backup-template").disabled = Boolean(library.request);
     }
     function abort(channel) {
       channel.request?.abort();
@@ -167,20 +172,24 @@
     function resetProjects() {
       abort(search);
       message(search);
+      search.criteria = null;
       projects = [];
       renderProjects();
     }
     function find() {
       if (search.request) return;
-      resetProjects();
       const query = keyword.value.trim();
       if (IssuePrivacy.scan(query).length) {
+        resetProjects();
         message(search, "repoSensitive", { error: true });
         return;
       }
       const language = $("repo-language").value;
       const sort = $("repo-sort").value;
+      const criteria = JSON.stringify([query, language, sort]);
+      if (criteria !== search.criteria) resetProjects();
       load(search, "repoLoading", signal => PublicRepos.search(query, { language, sort, signal }), data => {
+        search.criteria = criteria;
         projects = data.items;
         const key = projects.length ? "repoMatches" : data.incomplete ? "repoNoUsable" : "repoNone";
         message(search, key, { args: [data.total, projects.length], partial: data.incomplete && projects.length > 0 });
@@ -239,23 +248,28 @@
       load(library, "loadingFile", signal => PublicRepos.read(name, filename, { signal }), source => {
         if (template && displayed.name.toLowerCase() === name.toLowerCase() &&
             displayed.filename === filename && $("template-source").textContent === source) {
+          displayed.restored = false;
           return message(library, "templateUnchanged");
         }
-        // Recheck at response time in case the user edited during the request.
-        const next = { name, filename, source };
-        if (!hasChanges()) return showFile(next);
-        pendingTemplate = next;
-        message(library);
-        $("replacement-path").textContent = name + " / " + filename;
-        replacement.showModal();
+        offerFile({ name, filename, source });
       });
     }
-    function showFile({ name, filename, source }) {
+    function offerFile(next) {
+      // Recheck at response time in case the user edited during the request.
+      if (!hasChanges()) return showFile(next);
+      pendingTemplate = next;
+      message(library);
+      $("replace-notice").textContent = t(next.values ? "backupReplace" : "replaceNotice");
+      $("replacement-path").textContent = next.name + " / " + next.filename;
+      replacement.showModal();
+    }
+    function showFile({ name, filename, source, values }) {
       const parsed = IssueForms.parse(filename, source);
       clearWork();
-      const notice = parsed.kind === "form" ? "templateSupported" :
+      message(backup);
+      const notice = values ? "backupRestored" : parsed.kind === "form" ? "templateSupported" :
         parsed.kind === "markdown" ? "templatePlain" : "templateUnknown";
-      displayed = { name, filename, notice };
+      displayed = { name, filename, notice, restored: Boolean(values) };
       $("template-guide").hidden = true;
       $("template-work").hidden = false;
       $("template-source").textContent = source;
@@ -266,8 +280,18 @@
       $("template-fields").hidden = $("check-template").hidden = false;
       $("form-name").textContent = parsed.name || filename;
       $("form-description").textContent = parsed.description;
+      $("form-render-note").hidden = !parsed.fields.some(field => field.nonstandardRender);
       $("form-title").textContent = parsed.title ? t("templateTitle") + " · " + parsed.title : "";
       parsed.fields.forEach(makeControl);
+      if (values) {
+        template.controls.forEach(({ controls, initial }, i) => {
+          const field = template.fields[i];
+          if (initial !== null) controls[0].value = values[i];
+          else controls.forEach((box, j) => {
+            box.checked = values[i].includes(field.multiple ? field.options[j].label : j);
+          });
+        });
+      }
       updateCheck();
     }
 
@@ -358,6 +382,69 @@
       });
       return IssueMarkdown.compose("", sections);
     }
+
+    // The sole session write is an explicit, confirmed snapshot. It is never
+    // refreshed on input, included in editor drafts, or sent with requests.
+    function promptBackup(remove) {
+      if (!remove && !template) return;
+      deletingBackup = remove;
+      const label = t(remove ? "backupDelete" : "backupSave");
+      $("backup-title").textContent = $("confirm-backup").textContent = label;
+      $("backup-notice").textContent = t(remove ? "backupDeleteNotice" : "backupNotice");
+      $("backup-sensitive").hidden = remove || !IssuePrivacy.scan(answerMarkdown()).length;
+      $("backup-dialog").showModal();
+    }
+    function deleteBackup() {
+      try {
+        sessionStorage.removeItem(backupKey);
+        $("template-backup").hidden = true;
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    function backupResult(key, error = false) {
+      message(backup, key, { error });
+      announce(t(key));
+    }
+    function confirmBackup() {
+      $("backup-dialog").close();
+      if (deletingBackup) {
+        const removed = deleteBackup();
+        return backupResult(removed ? "backupDeleted" : "backupDeleteError", !removed);
+      }
+      if (!template) return;
+      const { name, filename } = displayed;
+      const source = $("template-source").textContent;
+      const text = JSON.stringify({ name, filename, source, values: answers() });
+      if (text.length > backupLimit) return backupResult("backupWriteError", true);
+      try {
+        sessionStorage.setItem(backupKey, text);
+      } catch {
+        return backupResult("backupWriteError", true);
+      }
+      $("template-backup").hidden = false;
+      backupResult("backupSaved");
+    }
+    function restoreBackup() {
+      if (library.request) return;
+      let record;
+      try {
+        const text = sessionStorage.getItem(backupKey);
+        if (!text || text.length > backupLimit) throw new Error();
+        const { name, filename, source, values } = JSON.parse(text);
+        if (!IssueSearch.validRepo(name) || name.trim() !== name || !PublicRepos.allowedFile(filename) ||
+            typeof source !== "string" || source.length > 131072 ||
+            new TextEncoder().encode(source).length > 131072) throw new Error();
+        const parsed = IssueForms.parse(filename, source);
+        if (parsed.kind !== "form" || !IssueForms.validAnswers(parsed.fields, values)) throw new Error();
+        record = { name, filename, source, values };
+      } catch {
+        return backupResult("backupReadError", true);
+      }
+      offerFile(record);
+    }
+
     function updateCheck(moveFocus = false) {
       if (!template) return;
       if (hasChanges()) window.addEventListener("beforeunload", warnOnLeave);
@@ -391,6 +478,7 @@
       document.title = t(headings[page]) + " · Issue Workbench";
       paintMessage(search);
       paintMessage(library);
+      paintMessage(backup);
       renderProjects();
       if (template) {
         $("form-title").textContent = template.title ? t("templateTitle") + " · " + template.title : "";
@@ -404,6 +492,8 @@
       resetProjects();
       clearWork();
       resetList();
+      message(backup);
+      return deleteBackup();
     }
     for (const view of Object.keys(headings)) $("nav-" + view).addEventListener("click", () => showPage(view));
     $("nav-help").addEventListener("click", () => $("info-dialog").showModal());
@@ -430,6 +520,13 @@
     file.addEventListener("change", changeSelection);
     $("list-templates").addEventListener("click", list);
     $("read-template").addEventListener("click", read);
+    $("backup-template").addEventListener("click", () => promptBackup(false));
+    $("delete-backup").addEventListener("click", () => promptBackup(true));
+    $("confirm-backup").addEventListener("click", confirmBackup);
+    $("restore-template").addEventListener("click", restoreBackup);
+    try {
+      $("template-backup").hidden = sessionStorage.getItem(backupKey) === null;
+    } catch { /* Storage is optional. A save attempt will report any failure. */ }
     function keepTemplate() {
       closeReplacement();
       message(library, "templateKept");
@@ -452,7 +549,14 @@
       if (text) copyText(text);
       else announce(t("templateNoAnswers"));
     });
-    window.addEventListener("pagehide", () => { abort(search); abort(library); });
+    window.addEventListener("pagehide", () => {
+      for (const channel of [search, library]) {
+        if (channel.request) {
+          abort(channel);
+          message(channel, "requestCancelled", { error: true });
+        }
+      }
+    });
     $("write-view").querySelector(".hero h1").tabIndex = -1;
     showPage(page, false);
     translate();

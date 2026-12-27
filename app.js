@@ -294,16 +294,21 @@
     $("search").disabled = Boolean(request);
     $("repo").setAttribute("aria-invalid", String(searchState?.code === "repoInvalid"));
     if (!searchState) return;
-    const { code, retryAt, items, total, incomplete } = searchState;
+    const { code, retryAt, total, incomplete, staleResults } = searchState;
+    const items = code ? staleResults : searchState.items;
     if (code) {
       status.classList.toggle("error", code !== "loading");
       status.textContent = t(code);
-      if (retryAt) status.append(" ", t("retry", new Date(retryAt).toLocaleTimeString(document.documentElement.lang)));
-      return;
+      const hint = IssueSearch.retryHint(t, code, retryAt, document.documentElement.lang);
+      if (hint) status.append(" ", hint);
+      if (!items?.length || code === "loading") return;
+      status.append(" ", t("staleResults"));
+    } else {
+      status.textContent = items.length ? t("found", total, items.length) :
+        t(incomplete ? "issueNoUsable" : "none");
+      if (incomplete && items.length) status.append(" ", t("partial"));
+      if (!items.length) return;
     }
-    status.textContent = items.length ? t("found", total, items.length) : t("none");
-    if (incomplete) status.append(" ", t("partial"));
-    if (!items.length) return;
     const list = el("ol");
     for (const item of items) {
       const row = el("li");
@@ -343,14 +348,19 @@
     const current = new AbortController();
     request = current;
     const timer = setTimeout(() => current.abort(), 15000);
-    searchState = { code: "loading" };
+    // Repeated failures may still show the last matching links. Keep these
+    // separate from items so an optional new review never uses stale matches.
+    const staleResults = searchState?.repo === repo && searchState.title === title
+      ? searchState.items || searchState.staleResults : undefined;
+    searchState = { code: "loading", repo, title, staleResults };
     showResults();
     try {
       const result = await IssueSearch.search(repo, title, { signal: current.signal });
-      if (request === current) searchState = result;
+      if (request === current) searchState = { repo, title, ...result };
     } catch (err) {
       if (request === current) {
-        searchState = { code: current.signal.aborted ? "timeout" : err.code || "network", retryAt: err.retryAt };
+        searchState = { repo, title, staleResults,
+          code: current.signal.aborted ? "timeout" : err.code || "network", retryAt: err.retryAt };
       }
     } finally {
       clearTimeout(timer);
@@ -364,7 +374,7 @@
   function clearDrafts() {
     clearTimeout(saveTimer);
     agents?.reset();
-    discovery?.clear();
+    const clearedTemplates = discovery?.clear() !== false;
     resetSearch();
     touched.clear();
     drafts = { bug: {}, feature: {} };
@@ -379,7 +389,7 @@
     }
     $("clear-dialog").close();
     applyLanguage();
-    announce(t(saveState === "auto" ? "cleared" : "clearFailed"));
+    announce(t(saveState === "auto" && clearedTemplates ? "cleared" : "clearFailed"));
     $("title").focus();
   }
 
@@ -427,7 +437,14 @@
   $("about").addEventListener("click", () => $("info-dialog").showModal());
   $("manual-dialog").addEventListener("close", () => { $("manual-text").value = ""; });
   document.querySelectorAll(".dismiss").forEach(btn => btn.addEventListener("click", () => btn.closest("dialog").close()));
-  window.addEventListener("pagehide", flush);
+  window.addEventListener("pagehide", () => {
+    flush();
+    if (!request) return;
+    request.abort();
+    request = null;
+    searchState.code = "requestCancelled";
+    showResults();
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) flush();
   });

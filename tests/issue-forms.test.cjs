@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parse, missing } = require("../issue-forms.js");
+const { parse, missing, validAnswers } = require("../issue-forms.js");
 
 const form = [
   "---",
@@ -173,6 +173,63 @@ test("bad escapes or quoted flags prevent all checks, even after valid fields", 
   }
   const quoted = form.replace("required: true", 'required: "\\U00000074rue"');
   assert.deepEqual(parse("form.yml", quoted), { kind: "unsupported" });
+});
+
+test("session answers must match every parsed field, even optional ones", () => {
+  const { fields } = parse("example.yml", form);
+  const values = ["", "v3", "Line\n2", "Mac", ["Firefox"], [0, 1], ""];
+  assert.equal(validAnswers(fields, values), true);
+  assert.equal(validAnswers(fields, ["", "", "", "", [], [], ""]), true);
+  assert.equal(validAnswers(fields, values.slice(1)), false);
+  assert.equal(validAnswers(fields, null), false);
+  for (const [i, bad] of [[0, "instruction"], [1, "two\nlines"], [2, {}], [3, "absent"],
+    [4, ["Firefox", "Firefox"]], [4, ["unknown"]], [4, [0]], [5, [3]], [5, [1, 1]],
+    [5, ["0"]], [5, [-1]], [5, [0.5]], [6, null]]) {
+    const copy = values.slice();
+    copy[i] = bad;
+    assert.equal(validAnswers(fields, copy), false);
+  }
+});
+
+test("single and comma-separated metadata do not change explicit requirements", () => {
+  const minimal = "body:\n- type: input\n  attributes:\n    label: Note\n  validations: { required: true }";
+  for (const meta of ["labels: area/map", "labels: note, idea", "assignees: 'example, team'", "projects: sample/8, sample/9"]) {
+    const result = parse("meta.yaml", meta + "\n" + minimal);
+    assert.equal(result.kind, "form");
+    assert.deepEqual(missing(result.fields, []), [0]);
+  }
+  for (const bad of ["labels: false", "labels: [one, , two]", "assignees: one,,two", "projects: { required: true }"]) {
+    assert.deepEqual(parse("meta.yaml", bad + "\n" + minimal), { kind: "unsupported" });
+  }
+});
+
+test("boolean render hints are ignored only on textareas and cannot mask unknown rules", () => {
+  const memo = "body:\n- type: textarea\n  attributes:\n    label: Notes\n    render: true\n  validations:\n    required: true";
+  for (const hint of ["true", "false"]) {
+    const result = parse("memo.yml", memo.replace("render: true", "render: " + hint));
+    assert.equal(result.fields[0].nonstandardRender, true);
+    assert.deepEqual(missing(result.fields, [" "]), [0]);
+    assert.deepEqual(missing(result.fields, ["A"]), []);
+  }
+  for (const bad of [memo.replace("textarea", "input"), memo.replace("render: true", "render: [true]"),
+    memo.replace("required: true", "required: 'true'"), memo + "\n    pattern: example"]) {
+    assert.deepEqual(parse("memo.yml", bad), { kind: "unsupported" });
+  }
+});
+
+test("quoted inline choices keep punctuation, escapes and indexes as written", () => {
+  const sample = options => parse("choices.yml", [
+    "body:", "- type: dropdown", "  attributes:", "    label: Route",
+    "    options: " + options, "    default: 1", "  validations: { required: true }"
+  ].join("\n"));
+  const result = sample(`["East, West", 'It''s [near] #1', "Say \\"A\\"", C#, ] # end`);
+  assert.deepEqual(result.fields[0].options.map(o => o.label), ["East, West", "It's [near] #1", 'Say "A"', "C#"]);
+  assert.equal(result.fields[0].value, "It's [near] #1");
+  assert.deepEqual(missing(result.fields, ["West"]), [0]);
+  for (const options of ['["East, West", "East, West"]', '[A, [B]]', '[A,,B]', '[A, B # note]',
+    '[A, "B" C]', '[A, "B]', "[A, 'B' 'C']", "[A, B] extra", "[A, B", "[A, None]", "[A, n/a]"]) {
+    assert.deepEqual(sample(options), { kind: "unsupported" }, options);
+  }
 });
 
 test("Markdown remains reference only and headings never infer required fields", () => {
